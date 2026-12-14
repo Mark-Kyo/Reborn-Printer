@@ -1,0 +1,37 @@
+{
+    NAME "Monochrome queue has a single color mode"
+    OPERATION Get-Printer-Attributes
+    GROUP operation
+    ATTR charset attributes-charset utf-8
+    ATTR language attributes-natural-language en
+    ATTR uri printer-uri $uri
+    ATTR keyword requested-attributes color-supported,print-color-mode-supported,print-color-mode-default
+    STATUS successful-ok
+    EXPECT color-supported WITH-VALUE false
+    EXPECT print-color-mode-supported COUNT 1 WITH-VALUE monochrome
+    EXPECT print-color-mode-default WITH-VALUE monochrome
+}
+{
+    NAME "Reject an unsupported color request"
+    OPERATION Validate-Job
+    GROUP operation
+    ATTR charset attributes-charset utf-8
+    ATTR language attributes-natural-language en
+    ATTR uri printer-uri $uri
+    GROUP job
+    ATTR keyword print-color-mode color
+    STATUS client-error-attributes-or-values-not-supported
+    EXPECT print-color-mode IN-GROUP unsupported-attributes-tag WITH-VALUE color
+}
+{
+    NAME "Reject native duplex on a manual printer"
+    OPERATION Validate-Job
+    GROUP operation
+    ATTR charset attributes-charset utf-8
+    ATTR language attributes-natural-language en
+    ATTR uri printer-uri $uri
+    GROUP job
+    ATTR keyword sides two-sided-long-edge
+    STATUS client-error-attributes-or-values-not-supported
+    EXPECT sides IN-GROUP unsupported-attributes-tag WITH-VALUE two-sided-long-edge
+}

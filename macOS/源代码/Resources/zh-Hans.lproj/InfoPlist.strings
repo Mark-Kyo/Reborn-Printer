@@ -1,0 +1,3 @@
+"NSAppleEventsUsageDescription" = "通过 Microsoft Word 将所选文件的临时副本转换为 PDF。";
+"NSLocalNetworkUsageDescription" = "允许同一网络的设备通过隔空打印或浏览器打印。";
+"NSHumanReadableCopyright" = "老打印机助手 · Mark-Kyo";

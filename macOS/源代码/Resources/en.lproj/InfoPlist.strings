@@ -1,0 +1,3 @@
+"NSAppleEventsUsageDescription" = "Use Word to convert a temporary copy of the selected document to PDF.";
+"NSLocalNetworkUsageDescription" = "Allow nearby devices to print with AirPrint or a web browser.";
+"NSHumanReadableCopyright" = "A companion for legacy printers · Mark-Kyo";

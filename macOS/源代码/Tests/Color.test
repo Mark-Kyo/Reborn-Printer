@@ -1,0 +1,64 @@
+{
+    NAME "Color queue advertises both modes and 24-bit sRGB"
+    OPERATION Get-Printer-Attributes
+    GROUP operation
+    ATTR charset attributes-charset utf-8
+    ATTR language attributes-natural-language en
+    ATTR uri printer-uri $uri
+    ATTR keyword requested-attributes color-supported,print-color-mode-supported,print-color-mode-default,urf-supported,sides-supported
+    STATUS successful-ok
+    EXPECT color-supported WITH-VALUE true
+    EXPECT print-color-mode-supported COUNT 2 WITH-VALUE color
+    EXPECT print-color-mode-supported WITH-VALUE monochrome
+    EXPECT print-color-mode-default WITH-VALUE color
+    EXPECT urf-supported WITH-VALUE SRGB24
+    EXPECT urf-supported WITH-VALUE W8
+    EXPECT urf-supported WITH-VALUE DM1
+    EXPECT sides-supported COUNT 3 WITH-VALUE two-sided-long-edge
+    EXPECT sides-supported WITH-VALUE two-sided-short-edge
+}
+{
+    NAME "AirPrint direct color job"
+    OPERATION Print-Job
+    GROUP operation
+    ATTR charset attributes-charset utf-8
+    ATTR language attributes-natural-language en
+    ATTR uri printer-uri $uri
+    ATTR mimeMediaType document-format $filetype
+    GROUP job
+    ATTR keyword print-color-mode color
+    ATTR keyword sides two-sided-long-edge
+    FILE $filename
+    STATUS successful-ok
+    EXPECT print-color-mode WITH-VALUE color
+}
+{
+    NAME "Create a monochrome job on a color queue"
+    OPERATION Create-Job
+    GROUP operation
+    ATTR charset attributes-charset utf-8
+    ATTR language attributes-natural-language en
+    ATTR uri printer-uri $uri
+    GROUP job
+    ATTR keyword print-color-mode monochrome
+    ATTR keyword sides two-sided-short-edge
+    STATUS successful-ok
+    EXPECT job-id
+    EXPECT print-color-mode WITH-VALUE monochrome
+    EXPECT sides WITH-VALUE two-sided-short-edge
+}
+{
+    NAME "Send-Document retains the monochrome selection"
+    OPERATION Send-Document
+    GROUP operation
+    ATTR charset attributes-charset utf-8
+    ATTR language attributes-natural-language en
+    ATTR uri printer-uri $uri
+    ATTR integer job-id $job-id
+    ATTR mimeMediaType document-format $filetype
+    ATTR boolean last-document true
+    FILE $filename
+    STATUS successful-ok
+    EXPECT print-color-mode WITH-VALUE monochrome
+    EXPECT sides WITH-VALUE two-sided-short-edge
+}
