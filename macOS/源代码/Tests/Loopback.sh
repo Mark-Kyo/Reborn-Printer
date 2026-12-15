@@ -43,7 +43,13 @@ else
     grep -q '"colorSupported":false' <<< "$info"
     [[ "$(curl -s -H 'Authorization: Bearer TEST' -H 'Content-Type: application/pdf' --data-binary "@$pdf" "$url/api/print?mode=single&color=color" -w '%{http_code}' -o /dev/null)" == 409 ]]
 fi
-api --data-binary "@$pdf" "$url/api/inspect"
+ref="$(api --data-binary "@$pdf" "$url/api/inspect" | plutil -extract file raw -o - -)"
+trial="$(api "$url/api/print?mode=single&filter=exclude&range=2%2C+4&copies=3&proof=1&file=$ref")"
+resume="$(plutil -extract resume raw -o - - <<< "$trial")"
+[[ "$(plutil -extract remaining raw -o - - <<< "$trial")" == 2 ]]
+api "$url/api/continue?resume=$resume" | grep -q '"ok":true'
+grep -q 'Web 6 1 ' "$log"
+echo "PASS HTTP one upload, exclusion, proof and remaining copies"
 if [[ "$mode" == --color ]]; then
     api --data-binary "@$pdf" "$url/api/print?mode=duplex&edge=long" | grep -q '"ok":true'
     grep -q 'Web two-sided-long-edge$' "$log"

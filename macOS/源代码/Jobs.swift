@@ -20,7 +20,7 @@ struct Printer: Hashable, Identifiable {
 }
 
 enum JobFailure: String, Error {
-    case invalid, busy, failed, missing, range, calibration, pending, stopped, color, sides
+    case invalid, busy, failed, missing, range, calibration, pending, stopped, color, sides, copies, expired
 }
 
 protocol Spooler {
@@ -105,11 +105,39 @@ final class WebJobs {
         let data: Data
         let reload: Reload
         let color: PrintColor
+        let trial: Cached?
+    }
+
+    // References never leave the paired session. Keep at most two PDFs in RAM.
+    private struct Cached {
+        let pdf: Data
+        let remaining: [String:String]?
+        let calibration: Profile?
+    }
+    private var store = [String:Cached]()
+    private var order = [String]()
+    private let worker: DispatchQueue?
+    private func forget(_ id: String) {
+        store[id] = nil
+        order.removeAll { $0 == id }
+    }
+    private func cache(_ source:Cached) -> String {
+        while order.count >= 2 { forget(order[0]) }
+        let id = UUID().uuidString
+        order.append(id)
+        store[id] = source
+        worker?.asyncAfter(deadline:.now()+1800) { [weak self] in self?.forget(id) }
+        return id
+    }
+    private func completed(_ trial:Cached?) -> [String:Any] {
+        guard let trial, let rest = trial.remaining else { return ["ok":true] }
+        return ["resume":cache(trial),"remaining":Int(rest["copies"] ?? "") ?? 0]
     }
     private var pending: Back?
     var changed: (Bool) -> Void = { _ in }
     var waiting: Bool { pending != nil }
-    init(_ spool: Spooler, _ gate: PrintGate, _ printer: Printer, _ profile: Profile?) {
+    init(_ spool: Spooler, _ gate: PrintGate, _ printer: Printer, _ profile: Profile?, worker: DispatchQueue? = nil) {
+        self.worker = worker
         self.spool = spool
         self.gate = gate
         self.printer = printer
@@ -129,7 +157,19 @@ final class WebJobs {
             return ["printer":printer.name, "calibrated":calibrated, "waiting":waiting,
                     "sides":printer.capabilities.duplex.modes.map(\.rawValue),
                     "colorSupported":printer.capabilities.supportsColor, "colorDefault":printer.capabilities.defaultColor.rawValue]
-        case "inspect": return ["pages":try checkedPDF(data).pageCount]
+        case "inspect":
+            let count = try checkedPDF(data).pageCount
+            let id = cache(Cached(pdf:data, remaining:nil, calibration:nil))
+            return ["pages": count, "file": id]
+        case "release":
+            if let id = params["file"] { forget(id) }
+            return ["ok":true]
+        case "continue":
+            guard let id = params["resume"], let item = store[id], let rest = item.remaining else { throw JobFailure.expired }
+            if rest["mode"] == "manual" && item.calibration != profile { throw JobFailure.calibration }
+            let result = try action("print", item.pdf, rest)
+            forget(id)
+            return result
         case "status", "back", "cancel":
             guard let back = pending, params["job"] == back.key else { throw JobFailure.missing }
             if route == "cancel" { reset(); return ["ok":true] }
@@ -142,45 +182,82 @@ final class WebJobs {
             }
             _ = try spool.submit(back.data, title:"Reborn Printer · Web B", copies:1, color:back.color, sides:.single)
             reset()
-            return ["ok":true]
+            return completed(back.trial)
         case "print":
-            guard ["single","duplex"].contains(params["mode"] ?? ""),
+            let mode = params["mode"] ?? ""
+            guard ["single","duplex","manual","automatic"].contains(mode),
                   ["top","left","long","short"].contains(params["edge"] ?? "left") else { throw JobFailure.invalid }
+            let digits = params["copies"] ?? "1"
+            guard digits.count <= 2, digits.allSatisfy({ ("0"..."9").contains($0) }),
+                  let copies = Int(digits), (1...99).contains(copies),
+                  ["0","1"].contains(params["proof"] ?? "0"),
+                  ["0","1"].contains(params["collate"] ?? "1") else { throw JobFailure.copies }
+            let source: Data
+            if let id = params["file"] {
+                guard let item = store[id], item.remaining == nil else { throw JobFailure.expired }
+                source = item.pdf
+            } else { source = data }
             let color = try printer.capabilities.resolveColor(params["color"])
             let key = UUID().uuidString
             guard gate.acquire(key) else { throw JobFailure.busy }
             defer { if pending == nil { gate.release(key) } }
-            let pdf = try checkedPDF(data)
+            let pdf = try checkedPDF(source)
             let selection = params["range"] ?? ""
             let pages: IndexSet
-            do { pages = try selectedPages(selection.isEmpty ? nil : selection, pageCount:pdf.pageCount) }
+            guard let filter = PageFilter(rawValue:params["filter"] ?? (selection.isEmpty ? "all" : "range")) else { throw JobFailure.range }
+            do { pages = try filter.select(selection, count:pdf.pageCount) }
             catch { throw JobFailure.range }
             guard let first = pages.first, let page = pdf.page(at:first-1) else { throw JobFailure.range }
             let duplex = printer.capabilities.duplex
+            var kind = PrintKind.single
             var sides = PrintSides.single
-            if params["mode"] == "duplex", pages.count > 1, duplex.automatic {
-                let edge = params["edge"]
-                if edge == "long" { sides = .long }
-                else if edge == "short" { sides = .short }
-                else if let edge { sides = (edge == "top") != isLandscape(page) ? .short : .long }
-                else { sides = duplex.modes[1] }
-                guard duplex.modes.contains(sides) else { throw JobFailure.sides }
-            } else if params["mode"] == "duplex" && pages.count > 1 {
-                guard ["top","left"].contains(params["edge"] ?? "left") else { throw JobFailure.sides }
-                guard calibrated, let profile else { throw JobFailure.calibration }
-                let flip = (params["edge"] == "top") != isLandscape(page)
-                let plan = PrintPlan(pages: pages, reverse: profile.reverse, rotate: profile.rotateForBook != flip, reloadAll:true)
-                guard let fronts = try makeBatch(from:pdf, pages:plan.fronts).dataRepresentation(),
-                      let backs = try makeBatch(from:pdf, pages:plan.backs, rotate:plan.rotate).dataRepresentation()
-                else { throw JobFailure.invalid }
-                let front = try spool.submit(fronts, title:"Reborn Printer · Web A", copies:1, color:color, sides:.single)
-                pending = Back(key:key, front:front, data:backs, reload:profile.reload, color:color)
-                changed(true)
-                return ["job":key]
+            let edge = params["edge"]
+            if pages.count > 1 && mode != "single" {
+                if mode == "automatic" || (mode == "duplex" && duplex.automatic) {
+                    guard duplex.automatic else { throw JobFailure.sides }
+                    kind = .automatic
+                    if edge == "long" { sides = .long }
+                    else if edge == "short" { sides = .short }
+                    else if let edge { sides = (edge == "top") != isLandscape(page) ? .short : .long }
+                    else { sides = duplex.modes[1] }
+                    guard duplex.modes.contains(sides) else { throw JobFailure.sides }
+                } else {
+                    guard ["top","left"].contains(edge ?? "left") else { throw JobFailure.sides }
+                    guard calibrated else { throw JobFailure.calibration }
+                    kind = .manual
+                }
             }
-            guard let output = try makeBatch(from:pdf, pages:pages.map(BatchPage.source)).dataRepresentation() else { throw JobFailure.invalid }
-            _ = try spool.submit(output, title:"Reborn Printer · Web", copies:1, color:color, sides:sides)
-            return ["ok":true]
+            var trial: Cached?
+            if params["proof"] == "1" && copies > 1 {
+                var rest = params
+                rest["proof"] = "0"
+                rest["copies"] = String(copies-1)
+                rest["file"] = nil
+                rest["mode"] = kind.rawValue
+                rest["color"] = color.rawValue
+                trial = Cached(pdf:source,remaining:rest,calibration:profile)
+            }
+            let flip = (edge == "top") != isLandscape(page)
+            let plan = PrintPlan(pages:pages, reverse:profile?.reverse ?? false,
+                                 rotate:(profile?.rotateForBook ?? false) != flip, reloadAll:true,
+                                 kind:kind, copies:trial == nil ? copies : 1, collate:params["collate"] != "0")
+            guard let output = try makeBatch(from:pdf,pages:plan.fronts,markBlanks:kind != .automatic).dataRepresentation()
+            else { throw JobFailure.invalid }
+            let result: [String:Any]
+            if plan.needsBacks, let profile {
+                guard let backs = try makeBatch(from:pdf, pages:plan.backs, rotate:plan.rotate).dataRepresentation()
+                else { throw JobFailure.invalid }
+                let front = try spool.submit(output,title:"Reborn Printer · Web A",copies:1,color:color,sides:.single)
+                pending = Back(key:key,front:front,data:backs,reload:profile.reload,color:color,trial:trial)
+                changed(true)
+                result = ["job":key]
+            } else {
+                _ = try spool.submit(output, title:"Reborn Printer · Web", copies:1, color:color, sides:sides)
+                if let id = params["file"] { forget(id) }
+                return completed(trial)
+            }
+            if let id = params["file"] { forget(id) }
+            return result
         default: throw JobFailure.missing
         }
     }

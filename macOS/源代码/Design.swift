@@ -21,7 +21,7 @@ struct WirelessView: View {
                 Picker(tr("打印机","Printer"),selection:Binding(get:{wifi.selected},set:wifi.choose)) {
                     if wifi.current == nil { Text(wifi.available.isEmpty ? tr("无","None") : tr("请选择打印机","Choose a printer")).tag(wifi.selected) }
                     ForEach(wifi.available) { Text($0.name).tag($0.id) }
-                }.labelsHidden().disabled(wifi.waiting).controlSize(.large)
+                }.labelsHidden().disabled(wifi.waiting || wifi.localLocked).controlSize(.large)
                 Button { wifi.refresh() } label: { Image(systemName:"arrow.clockwise").frame(width:30,height:30).contentShape(Circle()) }
                     .buttonStyle(.borderless).disabled(wifi.waiting).help(tr("刷新打印机","Refresh printers"))
                     .accessibilityLabel(tr("刷新打印机","Refresh printers"))

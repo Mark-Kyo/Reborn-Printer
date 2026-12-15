@@ -1,61 +1,77 @@
-<p align="center"><img src="docs/Icon.png" width="108" alt=""></p>
-<h1 align="center">Reborn Printer</h1>
-<p align="center">让老打印机重新派上用场。</p>
-<p align="center"><a href="README.md">English</a> · macOS 13 及以上 · Apple 芯片与 Intel · <a href="LICENSE">MIT</a> · v2.1</p>
+<p align="center">
+  <img src="docs/Icon.png" width="94" alt="">
+</p>
 
-| 智能双面打印 | 无线打印 |
-| --- | --- |
-| ![浅色模式的智能双面打印界面](docs/home-zh.png) | ![深色模式的无线打印界面](docs/wireless-zh.png) |
+<h1 align="center">Reborn Printer · 老打印机助手</h1>
 
-使用 Mac 现有的打印驱动，按提示给单面打印机整叠回纸，或让同一局域网的手机和电脑共享这台打印机。
+<p align="center">让单面打印机也能印双面。用 Mac 共享，手机扫码就能印。</p>
+
+<p align="center">
+  <a href="README.md"><strong>English</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/Mark-Kyo/Reborn-Printer/releases/tag/v2.2">v2.2</a> &nbsp;·&nbsp; macOS 13+ &nbsp;·&nbsp;
+  <a href="LICENSE">MIT</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Mark-Kyo/Reborn-Printer/releases/download/v2.2/Reborn-Printer-macOS-universal-v2.2.zip"><img src="docs/download-universal-zh.svg" alt="下载 通用版" width="196"></a>
+  &nbsp;
+  <a href="https://github.com/Mark-Kyo/Reborn-Printer/releases/download/v2.2/Reborn-Printer-macOS-arm64-v2.2.zip"><img src="docs/download-arm64-zh.svg" alt="下载 Apple 芯片版" width="196"></a>
+</p>
+
+<p align="center"><sub>两版功能相同。通用版支持 Intel 和 Apple 芯片，Apple 芯片版体积更小。</sub></p>
+
+<p align="center">
+  <img src="docs/overview-zh.jpg" width="100%" alt="Mac 与手机网页并排显示同一份试印任务">
+</p>
+
+<p align="center">
+  <a href="docs/copies-zh.png">Mac 打印设置</a> &nbsp;·&nbsp;
+  <a href="docs/mobile-zh.png">手机网页</a> &nbsp;·&nbsp;
+  <a href="docs/desktop-zh.png">电脑网页</a> &nbsp;·&nbsp;
+  <a href="macOS/使用说明.md">完整使用说明</a>
+</p>
+
+## 先试一份，再印剩下的
+
+拿[五页示例 PDF](macOS/源代码/Tests/Acceptance-5-pages.pdf) 试试图中的设置。排除第 2、4 页，选 **3 份**，勾选「先试印一份」。每份用两张纸，第 1、3 页印在同一张纸的正反面，第 5 页另起一张。
+
+| 先印 1 份，检查方向 | 确认后再印 2 份 |
+| :--- | :--- |
+| [![蓝线标出回纸时要认准的纸边](docs/reload-zh.png)](docs/reload-zh.png) | [![试印件已计入总份数](docs/proof-zh.png)](docs/proof-zh.png) |
+| 等正面全部出纸。认准蓝线标记的纸边，按动画整叠放回，再印背面。 | 取走试印件，检查页序、方向和颜色。试印用去 2 张，剩下两份用 4 张，合计 **6 张纸**。 |
+
+每次可印 **1–99 份**。开启「逐份打印」时，每一份都从新纸正面开始。关闭后，同一张纸的副本会排在一起。拖入多个文件时，[试卷和答案可以一起排印](docs/stack-zh.png)，每个文件另起一张。
+
+## 从哪里打印？
+
+| 入口 | 适合的场景 | 操作 |
+| :--- | :--- | :--- |
+| **Mac** | 指定页码、批量打印、导出分轮 PDF | 拖入 PDF 或 Word 文档，用 <kbd>⌘</kbd> + <kbd>P</kbd> 打印当前一轮。 |
+| **网页打印** | 手机、平板、电脑临时印一份 PDF | 在 Mac 开启「无线打印 → 网页打印」，同一局域网内扫码即可。每个 PDF 最多 32 MiB、300 页。 |
+| **AirPrint** | 从 iPhone、iPad 或 Mac 的系统菜单打印 | 在 Mac 开启隔空打印，再选共享队列。支持 1–9 份。单面机需要手动双面时请用网页。 |
 
 ## 第一次使用
 
-1. 确认 Mac 可以通过系统打印窗口正常打印。驱动需要单独安装。
-2. 退出旧版本，解压通用版安装包，把 Reborn Printer 放入「应用程序」。本地构建使用临时签名，未经 Apple 公证。
-3. 点击左上角查看局域网和已连接的打印机。每台设备下方会显示驱动报告的颜色和双面能力。点击右上角齿轮或按 ⌘,，可设置外观、语言、启动页、登录启动及接电时防休眠。
+1. 确认 Mac 已能正常打印。下载[通用版](https://github.com/Mark-Kyo/Reborn-Printer/releases/download/v2.2/Reborn-Printer-macOS-universal-v2.2.zip)或 [Apple 芯片版](https://github.com/Mark-Kyo/Reborn-Printer/releases/download/v2.2/Reborn-Printer-macOS-arm64-v2.2.zip)，退出旧版后解压，把 **Reborn Printer 2.2.app** 放入「应用程序」。发布包使用临时签名，未经 Apple 公证。
+2. 选好打印机。手动双面先用两张 A4 纸校准，每台打印机单独记忆。支持自动双面或彩色的设备会显示相应选项。
+3. 直接打印使用 A4。单面或手动双面需要更换纸型、纸盒时，可从调节按钮打开系统打印窗口。助手已经排好份数，系统窗口请保持 **1 份、所有页、单面**。打开 DOC 或 DOCX 需要安装 Microsoft Word。
 
-打印服务运行在 Mac 上。Android、iPhone、iPad、Windows 和 Mac 可以通过现代浏览器使用网页打印，无需安装客户端。
+> [!IMPORTANT]
+> 仅在可信局域网开启共享，并保持 Mac 唤醒。传输未加密，持有完整网页链接的人可以提交打印，AirPrint 无需配对。请勿公开二维码或链接。
 
-## 选择打印方式
+<details>
+<summary><strong>升级、暂存与回退</strong></summary>
 
-| 入口 | 用法 |
-| --- | --- |
-| 智能双面打印 | 将 PDF 或 Word 文档拖到 Mac 窗口。单面打印机先用两张纸校准，再按提示回纸。DOC 和 DOCX 需要本机安装 Microsoft Word。 |
-| AirPrint 隔空打印 | 在 Apple 设备的系统打印窗口选择共享队列。支持自动双面时提供相应选项，普通单面机只提供单面。 |
-| 网页打印 | 手机扫码，或将完整配对链接在电脑浏览器打开。每次选择一个 PDF，最多 32 MiB、300 页。电脑也可拖入文件。 |
+2.2 首次运行会尝试复制 2.1 最近的校准和常用偏好，之后分别保存。旧版可以保留，切换前先退出当前版本。共享和登录启动需在新版重新打开。
 
-无线打印按所选队列识别颜色和自动双面能力。网页使用自动双面时无需校准，选择可用的翻边方式后整份提交。单面机校准后可在网页选择手动双面，等正面全部出纸，按提示回纸并确认背面。两个无线入口均使用 A4。
+网页选文件时会上传到 Mac 核对页数，试印和续打复用这次上传。Mac 内存最多暂存两个上传或续打项目，最长 30 分钟。待回纸的背面单独保留。关闭共享会清理会话。
 
-[手机端](docs/mobile-zh.png) · [电脑端](docs/desktop-zh.png) · [设备能力](docs/devices-zh.png) · [回纸示意](docs/reload-zh.png) · [设置](docs/preferences-zh.png) · [离线状态](docs/offline-zh.png)
+</details>
 
-## 打印和回纸
+<details>
+<summary><strong>从源码构建与测试</strong></summary>
 
-只选一页时，Mac 和网页会隐藏翻页设置。Mac 上点击「打印」或按 ⌘P 打开系统打印窗口。双面任务按 ⌘P 先打印正面，回纸后再按一次会要求确认。
-
-回纸图中的蓝线代表靠出纸口的一端。先等所有正面出纸，拿起纸前认准这一端。按图示的纸面朝向和进纸方向整叠放回，保持纸张顺序。可以重播演示，启用「减少动态效果」时只显示最终摆放方式。
-
-在 Mac 的智能双面打印页按 Esc 可返回首页。若有待打印的背面或待载入的文件，助手会先询问是否结束任务。
-
-## 一次拖入多个文件
-
-在 Mac 的智能双面打印页拖入多个文档，或按 ⌘O 多选。点「文件顺序」核对本组文件。每份另起一张纸，奇数页文档的末张背面会印一个小点以保持走纸顺序。整组都是单页时无需回纸。
-
-每组通常不超过 50 张纸，较长文档独立成组，文件首页方向不同也会分组。请保留原文件直至完成。需要指定页码时单独打开文件。
-
-取走本组纸张后再点「准备下一组」。最后点「返回首页」重新拖入文件，或保留选择再印一份。
-
-[批量排页](docs/stack-zh.png) · [完成界面](docs/complete-zh.png)
-
-## 共享与隐私
-
-只在可信局域网按需开启共享。保持 Mac 唤醒。开启共享时，关闭窗口后服务仍可运行，退出应用会停止共享。所选设备断开时，请重新连接或手动选另一台。切换后重新扫码。
-
-HTTP 和 IPP 传输未加密，AirPrint 无需配对。同网段持有完整网页链接的人可以提交打印。不要公开二维码和配对链接。关闭再打开网页打印可以更换密钥，勿将端口映射到公网。
-
-## 从源码构建
-
-安装 Xcode Command Line Tools，在仓库根目录运行以下命令。
+安装 Xcode Command Line Tools，在项目根目录运行以下命令。
 
 ```sh
 cd macOS/源代码
@@ -63,10 +79,12 @@ cd macOS/源代码
 ./build.sh --universal
 ```
 
-应用生成在 `macOS/Reborn Printer.app`。只编译本机架构时可用 `./build.sh`。
+通用应用生成在 `macOS/Reborn Printer.app`。使用 Node.js 18 及以上版本可运行网页交互测试。另可运行 `./build.sh --layout` 和 `./build.sh --loopback` 检查 WebKit 布局和本机模拟队列。
 
-## 许可与致谢
+[构建说明](docs/Development.md) · [验证记录](docs/验证记录.md) · [参与贡献](CONTRIBUTING.md)
 
-本项目采用 [MIT 许可证](LICENSE)，版权归 [Mark-Kyo](https://github.com/Mark-Kyo) 所有。允许商业使用、修改和再发布，请保留版权及许可声明。系统打印和局域网发现使用 CUPS 与 Bonjour / DNS-SD。详见[第三方声明](THIRD_PARTY_NOTICES.md)或「设置 → 关于 → MIT 与第三方声明」。
+</details>
 
-[使用说明](macOS/使用说明.md) · [更新记录](CHANGELOG.md) · [构建与验证](docs/Development.md) · [参与贡献](CONTRIBUTING.md)
+---
+
+[更新记录](CHANGELOG.md) · [源码包](https://github.com/Mark-Kyo/Reborn-Printer/releases/download/v2.2/Reborn-Printer-Source-v2.2.zip) · [SHA-256 校验](https://github.com/Mark-Kyo/Reborn-Printer/releases/download/v2.2/SHA256SUMS.txt) · [第三方声明](THIRD_PARTY_NOTICES.md) · [MIT 许可](LICENSE)

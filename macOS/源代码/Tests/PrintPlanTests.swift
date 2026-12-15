@@ -81,6 +81,47 @@ struct PrintPlanTests {
         }
         print("Passed \(stacked) multi-document duplex layouts.")
 
+        for (filter,input,want) in [(PageFilter.odd,"",[1,3,5]),(.even,"",[2,4]),(.one,"３",[3]),
+                                     (.from,"4",[4,5]),(.exclude,"2–3，5",[1,4]),(.exclude,"1-5",[])] {
+            let chosen = try filter.select(input,count:5)
+            precondition(Array(chosen) == want)
+        }
+        var repeated = 0
+        for mask in 1..<128 {
+            let selected = (1...7).filter { mask & (1 << ($0 - 1)) != 0 }
+            for reversed in [true,false] {
+                for collated in [true,false] {
+                    for count in [2,3,99] {
+                        let plan = PrintPlan(pages: IndexSet(selected), reverse: reversed, rotate: false,
+                                             reloadAll:false, copies:count, collate:collated)
+                        let length = (selected.count+1)/2
+                        let front = plan.fronts
+                        let back = reversed ? Array(plan.backs.reversed()) : plan.backs
+                        precondition(plan.setAside == nil && plan.sheetCount == length * count)
+                        precondition(front.count == length * count && back.count == (selected.count == 1 ? 0 : front.count))
+                        for i in front.indices {
+                            let source = (collated ? i % length : i / count) * 2
+                            precondition(front[i] == .source(selected[source]))
+                            if !back.isEmpty {
+                                precondition(back[i] == (source+1 < selected.count ? .source(selected[source+1]) : .placeholder(backOf:selected[source])))
+                            }
+                        }
+                        repeated += 1
+                    }
+                }
+            }
+        }
+        var combined = PrintPlan(pages:IndexSet(integersIn:1...6),reverse:true,rotate:false,reloadAll:true,
+                                 fileEnds:[3,5,6],kind:.automatic,copies:2)
+        let set: [BatchPage] = [.source(1),.source(2),.source(3),.placeholder(backOf:3),.source(4),.source(5),.source(6)]
+        precondition(combined.fronts == set + [.placeholder(backOf:6)] + set && combined.backs.isEmpty && combined.sheetCount == 8)
+        combined.kind = .manual
+        precondition(combined.fronts == [1,3,4,6,1,3,4,6].map(BatchPage.source) && combined.backs.count == 8)
+        combined.kind = .single
+        combined.collate = false
+        precondition(combined.fronts == [1,1,2,2,3,3,4,4,5,5,6,6].map(BatchPage.source) && combined.sheetCount == 12)
+        print("PASS",repeated,"multi-copy layouts, quick filters and multi-file automatic padding")
+
         let pdf = PDFDocument()
         for n in 1...6 {
             let page = PDFPage()

@@ -11,6 +11,7 @@ trap 'rm -rf "$build_dir"' EXIT
 arch="$(uname -m)"
 module_cache="${DUPLEX_MODULE_CACHE:-$build_dir/cache}"
 overlay="${DUPLEX_SWIFT_OVERLAY:-}"
+snapshots="${2:-}"
 swift_include=/Library/Developer/CommandLineTools/usr/include/swift
 if [[ -z "$overlay" && "$(xcode-select -p)" == "/Library/Developer/CommandLineTools" &&
       -f "$swift_include/module.modulemap" && -f "$swift_include/bridging.modulemap" ]] &&
@@ -36,7 +37,7 @@ if [[ "$app" != /* ]]; then app="$PWD/$app"; fi
 cd "$source_dir"
 if [[ "$mode" == "--layout" ]]; then
     compile "$@" -parse-as-library Tests/WebLayout.swift -o "$build_dir/layout"
-    "$build_dir/layout"
+    if [[ -n "$snapshots" ]]; then "$build_dir/layout" "$snapshots"; else "$build_dir/layout"; fi
     exit
 fi
 if [[ "$mode" == "--samples" ]]; then
@@ -58,12 +59,22 @@ if [[ "$mode" == "--icon" ]]; then
     exit
 fi
 set -- "$@" -import-objc-header "$source_dir/Native.h" -lcups -framework IOKit
+if [[ "$mode" == "--screens" ]]; then
+    mkdir -p "$snapshots"
+    xcrun clang -arch "$arch" -mmacosx-version-min=13.0 -fobjc-arc -c Glass.m -o "$build_dir/Glass.o"
+    compile "$@" -D SCREEN_TEST ./*.swift Tests/MacLayout.swift "$build_dir/Glass.o" -o "$build_dir/screens"
+    cp Resources/Printer.png "$build_dir/Printer.png"
+    "$build_dir/screens" "$snapshots" -uiLanguage zh
+    mkdir -p "$snapshots/en"
+    "$build_dir/screens" "$snapshots/en" -uiLanguage en
+    exit
+fi
 if [[ "$mode" == "--test" || "$mode" == "--loopback" ]]; then
     compile "$@" Tests/PrintPlanTests.swift PrintPlan.swift Local.swift -o "$build_dir/plans"
     "$build_dir/plans"
     compile "$@" Tests/SmartPrintTests.swift Local.swift PrintPlan.swift Jobs.swift PrinterCapabilities.swift Duplex.swift WordImporter.swift DocumentStack.swift PrintModel.swift -o "$build_dir/smart"
     "$build_dir/smart"
-    compile "$@" Tests/BridgeTests.swift Tests/ColorTests.swift Tests/DuplexTests.swift Tests/DeviceTests.swift Diagnostics.swift Local.swift PrintPlan.swift HTTP.swift Jobs.swift PrinterCapabilities.swift Duplex.swift AirPrint.swift Raster.swift Bonjour.swift -o "$build_dir/bridge"
+    compile "$@" Tests/BridgeTests.swift Tests/WebCopies.swift Tests/ColorTests.swift Tests/DuplexTests.swift Tests/DeviceTests.swift Diagnostics.swift Local.swift PrintPlan.swift HTTP.swift Jobs.swift PrinterCapabilities.swift Duplex.swift AirPrint.swift Raster.swift Bonjour.swift -o "$build_dir/bridge"
     "$build_dir/bridge"
     if command -v node >/dev/null && node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)'; then
         node Tests/WebColor.mjs

@@ -101,7 +101,7 @@ private final class Bridge {
                 guard let file = Bundle.main.url(forResource:"index",withExtension:"html") else { throw JobFailure.failed }
                 let page = try Data(contentsOf:file)
                 let token = UUID().uuidString.replacingOccurrences(of:"-",with:"")
-                let jobs = WebJobs(spool,gate,printer,profile)
+                let jobs = WebJobs(spool,gate,printer,profile,worker:worker)
                 self.jobs = jobs
                 jobs.changed = { [weak self] b in self?.state.waiting = b }
                 link.handler = { webReply($0,secret:token,html:page,jobs:jobs) }
@@ -147,6 +147,7 @@ private final class Bridge {
 final class Wireless: ObservableObject {
     private let server: Bridge
     @Published private var state = BroadcastState()
+    @Published var localLocked = false
     @Published var printers: [Printer] = []
     @Published private(set) var selected = ""
     @Published private(set) var checked = false
@@ -178,7 +179,7 @@ final class Wireless: ObservableObject {
         return hints.joined(separator:" ")
     }
     func choose(_ id: String) {
-        guard !waiting, available.contains(where: { $0.id == id }) else { return }
+        guard !localLocked, !waiting, available.contains(where: { $0.id == id }) else { return }
         selected = id
         UserDefaults.standard.set(id,forKey:"queue")
         apply(refreshColor:true)
@@ -202,6 +203,15 @@ final class Wireless: ObservableObject {
     init(gate:PrintGate,profile:Profile?) {
         self.profile = profile
         server = Bridge(gate)
+        #if SCREEN_TEST
+        let caps = PrinterCapabilities(flag:true,duplex:DuplexSupport(queueDuplex:true))
+        printers = [Printer(id:"demo",name:"Example Printer",capabilities:caps,status:.ready)]
+        selected = "demo"
+        state.network = .wifi
+        state.checkedNetwork = true
+        checked = true
+        wirelessPage = false
+        #else
         server.inform = { [weak self] value in
             guard let self else { return }
             let changed = self.state.network != value.network || self.state.checkedNetwork != value.checkedNetwork
@@ -225,6 +235,7 @@ final class Wireless: ObservableObject {
                 if self?.active == true || NSApp.isActive { self?.refresh(periodic:true) }
             }
         }
+        #endif
     }
     private var rescan = false
     func refresh(periodic:Bool = false) {

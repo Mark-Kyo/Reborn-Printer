@@ -107,54 +107,113 @@ func selectedPages(_ range: String?, pageCount: Int) throws -> IndexSet {
     return pages
 }
 
+enum PageFilter: String, CaseIterable {
+    case all, range, odd, even, one, from, exclude
+
+    var title: String {
+        switch self {
+        case .all: return tr("全部", "All pages")
+        case .range: return tr("指定页码", "Page range")
+        case .odd: return tr("仅奇数页", "Odd pages")
+        case .even: return tr("仅偶数页", "Even pages")
+        case .one: return tr("当前页", "Current page")
+        case .from: return tr("从当前页到末页", "From current page")
+        case .exclude: return tr("排除页码", "Exclude pages")
+        }
+    }
+
+    func select(_ input: String, count: Int) throws -> IndexSet {
+        guard count > 0 else { return [] }
+        let all = IndexSet(integersIn: 1...count)
+        switch self {
+        case .all: return all
+        case .range: return try selectedPages(input, pageCount: count)
+        case .odd, .even: return IndexSet(all.filter { $0.isMultiple(of: 2) == (self == .even) })
+        case .exclude: return all.subtracting(try selectedPages(input, pageCount: count))
+        case .one, .from:
+            let digits = input.folding(options: .widthInsensitive, locale: nil).trimmingCharacters(in: .whitespaces)
+            guard !digits.isEmpty, digits.allSatisfy({ ("0"..."9").contains($0) }),
+                  let n = Int(digits), all.contains(n) else { throw PageRangeProblem.outside(count) }
+            return self == .one ? [n] : IndexSet(integersIn: n...count)
+        }
+    }
+}
+
+enum PrintKind: String {
+    case single, manual, automatic
+    var title: String {
+        switch self {
+        case .single: return tr("单面","Single-sided")
+        case .manual: return tr("手动双面","Manual duplex")
+        case .automatic: return tr("自动双面","Auto duplex")
+        }
+    }
+}
+
 struct PrintPlan {
     let pages: IndexSet
     let reverse: Bool
     let rotate: Bool
     let reloadAll: Bool
-
-    // Multi-file jobs always use whole documents. These are one-based page
-    // numbers in the combined preview, without any synthetic blank pages.
     var fileEnds = IndexSet()
+    var kind: PrintKind = .manual
+    var copies = 1
+    var collate = true
 
-    private var fileSheets: [(front: Int, back: Int?)] {
-        var sheets: [(Int, Int?)] = []
-        var start = 1
-        for end in fileEnds {
-            for front in stride(from: start, through: end, by: 2) {
-                sheets.append((front, front < end ? front + 1 : nil))
-            }
-            start = end + 1
+    var duplex: Bool { kind != .single && pages.count > max(1, fileEnds.count) }
+    var needsBacks: Bool { kind == .manual && duplex }
+    var unpaired: Int? { needsBacks && fileEnds.isEmpty && !pages.count.isMultiple(of: 2) ? pages.last : nil }
+    var setAside: Int? { reloadAll || copies > 1 ? nil : unpaired }
+
+    // Pair selected pages before repeating. A copy or file boundary never shares a sheet.
+    private var sheets: [(front: Int, back: Int?)] {
+        var result: [(Int, Int?)] = []
+        var front: Int?
+        for page in pages {
+            if let first = front {
+                result.append((first, page))
+                front = nil
+            } else if !duplex || fileEnds.contains(page) {
+                result.append((page, nil))
+            } else { front = page }
         }
-        return sheets
+        if let front { result.append((front, nil)) }
+        return result
     }
 
+    private var ordered: [(front: Int, back: Int?)] {
+        let base = sheets
+        if copies == 1 { return base }
+        if collate { return Array(repeating: base, count: copies).flatMap { $0 } }
+        return base.flatMap { Array(repeating: $0, count: copies) }
+    }
+
+    var sheetCount: Int {
+        if !duplex { return pages.count * copies }
+        return (fileEnds.isEmpty ? (pages.count + 1) / 2 : sheets.count) * copies
+    }
+
+    // An automatic job is one stream. Interior gaps are truly blank, with no feed mark.
     var fronts: [BatchPage] {
-        if !fileEnds.isEmpty { return fileSheets.map { .source($0.front) } }
-        return pages.enumerated().compactMap { $0.offset.isMultiple(of: 2) ? .source($0.element) : nil }
+        if kind != .automatic || !duplex { return ordered.map { .source($0.front) } }
+        var entries: [BatchPage] = []
+        for sheet in ordered {
+            entries.append(.source(sheet.front))
+            entries.append(sheet.back.map(BatchPage.source) ?? .placeholder(backOf:sheet.front))
+        }
+        if entries.last?.placeholderFront != nil { entries.removeLast() }
+        return entries
     }
 
     var backs: [BatchPage] {
-        if !fileEnds.isEmpty {
-            let sheets = fileSheets
-            guard sheets.contains(where: { $0.back != nil }) else { return [] }
-            let backs = sheets.map { $0.back.map(BatchPage.source) ?? .placeholder(backOf: $0.front) }
-            return reverse ? Array(backs.reversed()) : backs
+        guard needsBacks else { return [] }
+        let result: [BatchPage] = ordered.compactMap { sheet in
+            if let back = sheet.back { return .source(back) }
+            return sheet.front == setAside ? nil : .placeholder(backOf:sheet.front)
         }
-        var pages: [BatchPage] = self.pages.enumerated().compactMap {
-            $0.offset.isMultiple(of: 2) ? nil : .source($0.element)
-        }
-        if reloadAll, let last = unpaired {
-            pages.append(.placeholder(backOf: last))
-        }
-        return reverse ? Array(pages.reversed()) : pages
+        // Reverse the entire physical stack, including the feed marks.
+        return reverse ? Array(result.reversed()) : result
     }
-
-    // A stack of one-page files uses one pass even when it contains many sheets.
-    var needsBacks: Bool { pages.count > max(1, fileEnds.count) }
-    var sheetCount: Int { fileEnds.isEmpty ? (pages.count + 1) / 2 : fileSheets.count }
-    var unpaired: Int? { fileEnds.isEmpty && pages.count > 1 && !pages.count.isMultiple(of: 2) ? pages.last : nil }
-    var setAside: Int? { reloadAll ? nil : unpaired }
 }
 
 func isLandscape(_ page: PDFPage) -> Bool {
@@ -163,8 +222,9 @@ func isLandscape(_ page: PDFPage) -> Bool {
     return size.width > size.height
 }
 
-func makeBatch(from original: PDFDocument, pages: [BatchPage], rotate: Bool = false) throws -> PDFDocument {
+func makeBatch(from original: PDFDocument, pages: [BatchPage], rotate: Bool = false, markBlanks: Bool = true) throws -> PDFDocument {
     let batch = PDFDocument()
+    var placeholders = [Int:PDFDocument]()
     for (index, entry) in pages.enumerated() {
         let page: PDFPage
         switch entry {
@@ -175,7 +235,8 @@ func makeBatch(from original: PDFDocument, pages: [BatchPage], rotate: Bool = fa
             if rotate { copy.rotation = (copy.rotation + 180) % 360 }
             page = copy
         case let .placeholder(front):
-            let blank = try makePlaceholder(from: original, backOf: front)
+            let blank = try placeholders[front] ?? makePlaceholder(from: original, backOf: front, mark: markBlanks)
+            placeholders[front] = blank
             guard let copy = blank.page(at: 0)?.copy() as? PDFPage else {
                 throw PrintProblem.placeholderFailed(front)
             }
@@ -186,7 +247,7 @@ func makeBatch(from original: PDFDocument, pages: [BatchPage], rotate: Bool = fa
     return batch
 }
 
-private func makePlaceholder(from original: PDFDocument, backOf number: Int) throws -> PDFDocument {
+private func makePlaceholder(from original: PDFDocument, backOf number: Int, mark: Bool) throws -> PDFDocument {
     guard let front = original.page(at: number - 1) else {
         throw PrintProblem.placeholderFailed(number)
     }
@@ -204,8 +265,8 @@ private func makePlaceholder(from original: PDFDocument, backOf number: Int) thr
     let inset = min(48, crop.height / 5)
     context.beginPDFPage(nil)
     context.setFillColor(gray: 0, alpha: 1)
-    context.fillEllipse(in: CGRect(x: crop.midX - diameter / 2, y: crop.minY + inset,
-                                   width: diameter, height: diameter))
+    if mark { context.fillEllipse(in: CGRect(x: crop.midX - diameter / 2, y: crop.minY + inset,
+                                   width: diameter, height: diameter)) }
     context.endPDFPage()
     context.closePDF()
 

@@ -21,7 +21,7 @@ import WebKit
                 let mock = """
                 <script>
                 Object.defineProperty(navigator,'language',{value:'\(language)'})
-                window.fetch=async()=>({status:200,json:async()=>({printer:'Example Printer',calibrated:false,
+                window.fetch=async()=>({status:200,json:async()=>({printer:'Example Printer',calibrated:true,
                   sides:['one-sided','two-sided-long-edge','two-sided-short-edge'],colorSupported:true,colorDefault:'color'})})
                 </script>
                 """
@@ -37,6 +37,19 @@ import WebKit
                    const q = id=>document.getElementById(id)
                    if(q('form').hidden || q('duplex').disabled || q('colorRow').hidden)return false
                    q('duplex').click()
+                   q('more').click();q('more').click()
+                   q('proof').click()
+                   q('filter').value='exclude';q('filter').onchange()
+                   q('range').value='2, 4'
+                   q('range').blur()
+                   pageCount=5;pdf={name:"Sample.pdf"}
+                   q('filename').textContent='Sample.pdf'
+                   q('details').textContent=zh?'共 5 页':'5 pages'
+                   q('pick').classList.add('loaded')
+                   update()
+                   if(q('batch').hidden||q('print').disabled||selected()!==3||copies()!==3||q('meta').textContent.includes('占位点'))return false
+                   q('manual').click()
+                   if(autoDuplex||(!q('meta').textContent.includes('占位点')&&zh))return false
                    const x=q('options').getBoundingClientRect(),y=q('upload').getBoundingClientRect()
                    const wide=window.innerWidth>=760
                    return !q('edgeRow').hidden && document.documentElement.scrollWidth<=window.innerWidth &&
@@ -49,7 +62,7 @@ import WebKit
                     exit(1)
                 }
                 print("PASS WebKit",width,height,language)
-                if CommandLine.arguments.count > 1 && [390,1280].contains(width) {
+                if CommandLine.arguments.count > 1 && [320,390,1280].contains(width) {
                     try await Task.sleep(nanoseconds:200_000_000)
                     let image = try await view.takeSnapshot(configuration:nil)
                     let data = NSBitmapImageRep(data:image.tiffRepresentation!)!.representation(using:.png,properties:[:])!

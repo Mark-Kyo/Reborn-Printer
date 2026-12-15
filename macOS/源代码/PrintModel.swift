@@ -30,7 +30,39 @@ final class PrintModel: ObservableObject {
     @Published var fileName = ""
     @Published var importing: String?
     @Published var previewing = false
-    @Published var customRange = false { didSet { updateSelection() } }
+    @Published var filter: PageFilter = .all { didSet { updateSelection() } }
+    var customRange: Bool {
+        get { filter != .all }
+        set { filter = newValue ? .range : .all }
+    }
+    @Published var kind: PrintKind = .manual
+    @Published var color: PrintColor = .monochrome
+    @Published var autoEdge: PrintSides = .long
+    @Published var copiesText = "1"
+    @Published var collate = true
+    @Published var proof = false
+    @Published var systemPanel = false
+    @Published private(set) var remaining = 0
+    @Published private(set) var capabilitiesReady = false
+    private var profiles = [String: Profile]()
+    var copies: Int {
+        let digits = copiesText.folding(options: .widthInsensitive, locale: nil)
+        guard digits.count <= 2, digits.allSatisfy({ ("0"..."9").contains($0) }),
+              let n = Int(digits), (1...99).contains(n) else { return 0 }
+        return n
+    }
+    var runCopies: Int { remaining > 0 ? remaining : proof && copies > 1 ? 1 : max(1,copies) }
+    var proofPending: Bool { stage == .complete && proof && copies > 1 && remaining == 0 }
+    var usePanel: Bool { systemPanel && kind != .automatic }
+    var calibrated: Bool { target?.matches(profile) == true }
+    var summaryKind: PrintKind { plan.duplex ? kind : .single }
+    var actualSides: PrintSides { summaryKind == .automatic ? autoEdge : .single }
+    var needsCalibration: Bool { plan.needsBacks && !calibrated }
+    var hasWork: Bool { needsExitConfirmation || calibrating || submitting || importing != nil }
+    var canSwitchDevice: Bool { canNavigate && !proofPending && remaining == 0 }
+    private let panelOverride: Bool
+    typealias QueueSubmit = (Printer,Data,String,PrintColor,PrintSides) throws -> Void
+    private let deliver: QueueSubmit
     @Published var rangeText = "" { didSet { updateSelection() } }
     @Published private(set) var pages = IndexSet()
     @Published private(set) var rangeError: String?
@@ -62,8 +94,16 @@ final class PrintModel: ObservableObject {
     private let submit: Submitter
 
     init(defaults: UserDefaults = .standard, convertWord: @escaping (URL) async throws -> Data = WordImporter.convert,
-         submit: Submitter? = nil) {
+         submit: Submitter? = nil, queueSubmit: QueueSubmit? = nil) {
         self.defaults = defaults
+        self.panelOverride = submit != nil
+        self.deliver = queueSubmit ?? { printer, data, title, color, sides in
+            _ = try MacSpooler(printer:printer).submit(data,title:title,copies:1,color:color,sides:sides)
+        }
+        if let data = defaults.data(forKey: "queueProfiles"),
+           let saved = try? JSONDecoder().decode([String: Profile].self, from: data) {
+            profiles = saved
+        }
         self.convertWord = convertWord
         self.submit = submit ?? PrintModel.systemSubmit
         if defaults === UserDefaults.standard, defaults.data(forKey:"calibration") == nil,
@@ -77,10 +117,10 @@ final class PrintModel: ObservableObject {
 
     var combined: Bool { parts.count > 1 }
     var canNavigate: Bool { stage != .reload && !calibrating && importing == nil && !previewing && !submitting }
-    var canOpen: Bool { canNavigate && pending.isEmpty }
+    var canOpen: Bool { canSwitchDevice && pending.isEmpty }
 
     var printAction: PrintAction? {
-        guard document != nil, !pages.isEmpty, !calibrating, !previewing,
+        guard document != nil, !pages.isEmpty, copies > 0, !calibrating, !previewing,
               !submitting, importing == nil, message == nil else { return nil }
         switch stage {
         case .ready: return plan.needsBacks ? .fronts : .single
@@ -89,13 +129,13 @@ final class PrintModel: ObservableObject {
         }
     }
 
-    var needsExitConfirmation: Bool { stage == .reload || !pending.isEmpty }
+    var needsExitConfirmation: Bool { stage == .reload || !pending.isEmpty || proofPending || remaining > 0 && stage != .complete }
 
     private func updateSelection() {
         exported = nil
         do {
-            pages = try selectedPages(customRange && !combined ? rangeText : nil, pageCount: document?.pageCount ?? 0)
-            rangeError = nil
+            pages = try (combined ? PageFilter.all : filter).select(rangeText, count: document?.pageCount ?? 0)
+            rangeError = pages.isEmpty && document != nil ? tr("没有可打印的页面。","No pages selected.") : nil
         } catch {
             pages = []
             rangeError = error.localizedDescription
@@ -106,8 +146,24 @@ final class PrintModel: ObservableObject {
         let landscape = pages.first.flatMap { document?.page(at: $0 - 1) }.map(isLandscape) ?? false
         let flipOppositeEdge = (edge == .top) != landscape
         return PrintPlan(pages: pages, reverse: reverse,
-                         rotate: rotate != flipOppositeEdge, reloadAll: reloadAll,
-                         fileEnds: combined ? IndexSet(parts.map { $0.pages.upperBound }) : [])
+                         rotate: rotate != flipOppositeEdge, reloadAll: reloadAll || copies > 1,
+                         fileEnds: combined ? IndexSet(parts.map { $0.pages.upperBound }) : [],
+                         kind: kind, copies: runCopies, collate: collate)
+    }
+
+    var totalSheets: Int { plan.sheetCount / runCopies * copies }
+
+    func continueProof() {
+        guard proofPending, canNavigate else { return }
+        remaining = copies - 1
+        resetPass()
+    }
+
+    func resetCopies() {
+        copiesText = "1"
+        collate = true
+        proof = false
+        remaining = 0
     }
 
     func choose() {
@@ -145,11 +201,11 @@ final class PrintModel: ObservableObject {
 
     private func prepare(_ urls: [URL], unreadable: Int = 0) async {
         pending = urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }[...]
-        await loadStack(unreadable: unreadable)
+        await loadStack(unreadable: unreadable, newJob: true)
     }
 
     func nextStack() {
-        guard stage == .complete, !pending.isEmpty, canNavigate else { return }
+        guard stage == .complete, !proofPending, !pending.isEmpty, canNavigate else { return }
         importing = tr("正在准备下一组…", "Preparing next stack…")
         importTask = Task { await loadStack() }
     }
@@ -160,7 +216,7 @@ final class PrintModel: ObservableObject {
 
     // Only the current stack and at most one look-ahead PDF are opened. The
     // remaining files stay as URLs, including Word files awaiting conversion.
-    private func loadStack(unreadable: Int = 0) async {
+    private func loadStack(unreadable: Int = 0, newJob: Bool = false) async {
         defer { importing = nil; importTask = nil }
         var stack = DocumentStack()
         var failures: [String] = []
@@ -191,6 +247,8 @@ final class PrintModel: ObservableObject {
         }
         if let pdf = stack.document {
             resetPass()
+            if newJob { resetCopies() }
+            remaining = 0
             parts = stack.parts
             document = pdf
             fileName = combined ? tr("合并打印 · \(parts.count) 份文档","Combined · \(parts.count) files") + ".pdf" : parts[0].name
@@ -249,8 +307,17 @@ final class PrintModel: ObservableObject {
         frontInfo = nil
     }
 
+    func adjustAfterProof() {
+        guard proofPending, canNavigate else { return }
+        let rest = copies - 1
+        proof = false
+        copiesText = String(rest)
+        resetPass()
+    }
+
     func printAgain() {
         guard stage == .complete, canNavigate else { return }
+        resetCopies()
         resetPass()
     }
 
@@ -266,6 +333,7 @@ final class PrintModel: ObservableObject {
 
     private func clearJob() {
         resetPass()
+        resetCopies()
         document = nil
         fileName = ""
         parts = []
@@ -276,12 +344,42 @@ final class PrintModel: ObservableObject {
         message = nil
     }
 
-    private(set) var target: Printer?
+    @Published private(set) var target: Printer?
     func selectTarget(_ next: Printer?) {
-        guard canNavigate, target?.id != next?.id else { return }
+        guard canSwitchDevice, target?.id != next?.id else { return }
         target = next
-        if let profile, next?.matches(profile) == true { apply(profile) }
-        else { reload = Reload(); reverse = false; rotate = false }
+        capabilitiesReady = false
+        color = .monochrome
+        if kind == .automatic { kind = .manual }
+        reload = Reload()
+        reverse = false
+        rotate = false
+        guard let next else { profile = nil; return }
+        if let saved = profiles[next.id] { apply(saved) }
+        else if let data = defaults.data(forKey: "calibration"),
+                let old = try? JSONDecoder().decode(Profile.self, from:data), next.matches(old) {
+            saveProfile(old, for:next)
+        } else { profile = nil }
+    }
+
+    func updateCapabilities(_ caps: PrinterCapabilities, for id: String) {
+        guard target?.id == id, !capabilitiesReady || canSwitchDevice else { return }
+        let initial = !capabilitiesReady
+        target?.capabilities = caps
+        if initial || !caps.supportsColor { color = caps.defaultColor }
+        if !caps.duplex.modes.contains(autoEdge) {
+            autoEdge = caps.duplex.modes.first(where: { $0 != .single }) ?? .long
+        }
+        if !caps.duplex.automatic && kind == .automatic { kind = .manual }
+        capabilitiesReady = true
+    }
+
+    func saveProfile(_ value: Profile, for printer: Printer) {
+        let stored = Profile(reload:value.reload, reverse:value.reverse,
+                             rotateForBook:value.rotateForBook, printerName:printer.id)
+        profiles[printer.id] = stored
+        if let data = try? JSONEncoder().encode(profiles) { defaults.set(data, forKey:"queueProfiles") }
+        apply(stored)
     }
     func apply(_ saved: Profile) {
         profile = saved
@@ -291,7 +389,7 @@ final class PrintModel: ObservableObject {
     }
 
     func startCalibration() {
-        guard calibrating || (canNavigate && gate.acquire("local")) else { message = busyMessage; return }
+        guard calibrating || (canSwitchDevice && gate.acquire("local")) else { message = busyMessage; return }
         calibration = .front
         calibrationFrontInfo = nil
         calibrating = true
@@ -300,8 +398,8 @@ final class PrintModel: ObservableObject {
     func printCalibration(front: Bool) {
         do {
             let document = try makeCalibration(front: front)
-            let settings = try submit(document, front ? tr("校准 · 正面","Calibration · Front") : tr("校准 · 背面","Calibration · Back"),
-                                      front ? nil : calibrationFrontInfo, target?.name)
+            let settings = try send(document, name: front ? tr("校准 · 正面","Calibration · Front") : tr("校准 · 背面","Calibration · Back"),
+                                    previous: front ? nil : calibrationFrontInfo, calibration: true)
             guard let settings else { return }
             if front {
                 calibrationFrontInfo = settings
@@ -317,10 +415,8 @@ final class PrintModel: ObservableObject {
     func finishCalibration() {
         let saved = Profile(reload: reload, reverse: backOnOne == "B", rotateForBook: !match,
                             printerName: calibrationFrontInfo?.printer.name ?? "")
-        if let data = try? JSONEncoder().encode(saved) {
-            defaults.set(data, forKey: "calibration")
-        }
-        apply(saved)
+        guard let device = target else { return }
+        saveProfile(saved, for:device)
         calibrating = false
         gate.release("local")
     }
@@ -330,17 +426,62 @@ final class PrintModel: ObservableObject {
     func printBatch(front: Bool) {
         guard let document, let action = printAction, front == (action != .backs) else { return }
         let plan = self.plan
+        if front && needsCalibration && target != nil { startCalibration(); return }
         guard !front || gate.acquire("local") else { message = busyMessage; return }
         submitting = true
-        defer { submitting = false; if stage != .reload { gate.release("local") } }
+        let name = action == .single ? fileName : fileName + (front ? tr(" · 正面"," · Front") : tr(" · 背面"," · Back"))
+        // Isolate the repeated PDF work and CUPS call from the interactive preview.
+        if !panelOverride && !usePanel, let printer = target, !document.isEncrypted,
+           let snapshot = document.dataRepresentation() {
+            let ink = color, sides = actualSides, sendToQueue = deliver
+            Task {
+                defer { finishSubmission() }
+                do {
+                    try await Task.detached(priority:.userInitiated) {
+                        try autoreleasepool {
+                            guard let original = PDFDocument(data:snapshot), original.allowsPrinting else { throw PrintProblem.invalidPDF }
+                            let part = try makeBatch(from:original,pages:front ? plan.fronts : plan.backs,
+                                                     rotate:!front && plan.rotate,markBlanks:plan.kind != .automatic)
+                            guard let data = part.dataRepresentation() else { throw PrintProblem.invalidPDF }
+                            try sendToQueue(printer,data,name,ink,sides)
+                        }
+                    }.value
+                    markSubmitted(action)
+                } catch {
+                    message = (error as? PrintProblem)?.errorDescription ?? tr("提交失败，请检查打印机和系统打印队列。","Submission failed. Check the printer and print queue.")
+                }
+            }
+            return
+        }
+        defer { finishSubmission() }
         do {
             let pages = front ? plan.fronts : plan.backs
-            let part = try makeBatch(from: document, pages: pages, rotate: !front && plan.rotate)
-            let name = action == .single ? fileName : fileName + (front ? tr(" · 正面"," · Front") : tr(" · 背面"," · Back"))
-            guard let settings = try submit(part, name, front ? nil : frontInfo, target?.name) else { return }
+            let part = try makeBatch(from: document, pages: pages, rotate: !front && plan.rotate, markBlanks: kind != .automatic)
+            guard let settings = try send(part, name: name, previous: front ? nil : frontInfo) else { return }
             if front { frontInfo = settings }
-            stage = action == .fronts ? .reload : .complete
+            markSubmitted(action)
         } catch { message = error.localizedDescription }
+    }
+    private func markSubmitted(_ action:PrintAction) {
+        stage = action == .fronts ? .reload : .complete
+        if stage == .complete && remaining > 0 { proof = false; remaining = 0 }
+    }
+    private func finishSubmission() {
+        submitting = false
+        if stage != .reload { gate.release("local") }
+    }
+
+    // The plan already contains all requested copies. Send exactly one stream per pass.
+    private func send(_ batch: PDFDocument, name: String, previous: NSPrintInfo?, calibration: Bool = false) throws -> NSPrintInfo? {
+        if panelOverride || (usePanel && !calibration) {
+            return try submit(batch, name, previous, target?.name)
+        }
+        guard let printer = target, let data = batch.dataRepresentation() else { throw PrintProblem.invalidPDF }
+        let settings = NSPrintInfo(dictionary: [:])
+        do {
+            try deliver(printer,data,name,calibration ? .monochrome : color,calibration ? .single : actualSides)
+        } catch { throw ImportFailure(reason:tr("提交失败，请检查打印机和系统打印队列。","Submission failed. Check the printer and print queue.")) }
+        return settings
     }
 
     private static func systemSubmit(_ batch: PDFDocument, name: String, previous: NSPrintInfo?,
@@ -353,6 +494,7 @@ final class PrintModel: ObservableObject {
         if previous == nil, let first = batch.page(at: 0) {
             info.orientation = isLandscape(first) ? .landscape : .portrait
         }
+        info.dictionary()[NSPrintInfo.AttributeKey.copies] = 1
         info.jobDisposition = .spool
         info.dictionary()[NSPrintInfo.AttributeKey.allPages] = true
         guard let operation = batch.printOperation(for: info, scalingMode: .pageScaleDownToFit,
@@ -367,8 +509,9 @@ final class PrintModel: ObservableObject {
     }
 
     func export() {
-        let plan = self.plan
-        guard let document, !plan.pages.isEmpty, importing == nil, stage == .ready else { return }
+        var plan = self.plan
+        if remaining == 0 { plan.copies = copies }
+        guard let document, !plan.pages.isEmpty, copies > 0, !submitting, importing == nil, stage == .ready else { return }
         let panel = NSSavePanel()
         if !plan.needsBacks {
             panel.title = tr("导出 PDF","Export PDF")
@@ -376,7 +519,7 @@ final class PrintModel: ObservableObject {
             panel.nameFieldStringValue = (fileName as NSString).deletingPathExtension + tr(" - 已选页.pdf"," - Selection.pdf")
             guard panel.runModal() == .OK, let url = panel.url else { return }
             do {
-                let pdf = try makeBatch(from: document, pages: plan.fronts)
+                let pdf = try makeBatch(from: document, pages: plan.fronts, markBlanks: kind != .automatic)
                 guard let data = pdf.dataRepresentation() else { throw PrintProblem.saveFailed(url.lastPathComponent) }
                 try data.write(to: url, options: .atomic)
                 exported = url.lastPathComponent
@@ -390,7 +533,7 @@ final class PrintModel: ObservableObject {
         guard panel.runModal() == .OK, let folder = panel.url else { return }
 
         do {
-            let fronts = try makeBatch(from: document, pages: plan.fronts)
+            let fronts = try makeBatch(from: document, pages: plan.fronts, markBlanks: kind != .automatic)
             let backs = try makeBatch(from: document, pages: plan.backs, rotate: plan.rotate)
             let temporary = folder.deletingLastPathComponent()
                 .appendingPathComponent(tr(".双面打印-",".Duplex-") + UUID().uuidString, isDirectory: true)

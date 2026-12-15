@@ -113,6 +113,32 @@ svg { fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; s
 }
 @media(max-width:359px) { .row>span { flex-shrink:0 } .switches { width:66% } .switches button { font-size:13px } }
 @media(hover:hover) { button:not(:disabled):hover,.pick:hover { opacity:.88 } }
+select { color:var(--accent); font:inherit; max-width:66%; min-height:40px; background:transparent; border:0; text-align:right }
+.row { min-height:54px; padding-block:6px }
+.row>span { flex-shrink:0 }
+.counter { display:flex; align-items:center; background:var(--track); border-radius:24px; padding:2px }
+.counter button { width:42px; min-height:40px; padding:0; background:transparent; color:var(--accent); font-size:22px; box-shadow:none }
+#copies { width:52px; height:36px; border:none; text-align:center; border-radius:18px; font-weight:600; background:var(--selected); font-variant-numeric:tabular-nums }
+#batch { font-size:14px; flex-wrap:wrap; gap:0 8px }
+#batch label { min-height:42px; display:flex; align-items:center; gap:6px }
+#batch input { width:18px; height:18px; accent-color:var(--accent); margin:0 }
+#range { max-width:100%; width:100%; background:var(--track); border-radius:12px; padding:8px 12px; text-align:left }
+#entry { padding-bottom:12px }
+#mode:has(#manual:not([hidden])) { width:76% }
+#mode:has(#manual:not([hidden])) button { font-size:13px }
+#trial { max-width:460px; margin:auto }
+#trial p { margin-bottom:2px }
+#meta { min-height:21px; margin:0 0 12px }
+#message:empty { display:none }
+@media(max-width:759px) {
+ main { padding-top:24px }
+ header { margin-bottom:18px }
+ .pick { padding-block:19px }
+ .pick.loaded { grid-template-columns:40px 1fr; text-align:left; justify-items:start; gap:2px 10px; padding-block:14px }
+ .pick.loaded svg { grid-row:1/3; width:32px; margin-bottom:0 }
+ .pick.loaded b { text-align:left }
+}
+@media(min-width:760px) { #form { align-items:start } #upload { grid-row:1/5; align-self:stretch } #meta { margin:0 } }
 </style>
 </head>
 <body><main>
@@ -136,16 +162,26 @@ svg { fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; s
 <div><h1>Reborn Printer</h1><p id="printer"><span id="name">…</span></p></div>
 </header>
 <div id="form" hidden>
-<section id="upload"><label class="pick"><input type="file" accept="application/pdf,.pdf" id="file">
+<section id="upload"><label class="pick" id="pick"><input type="file" accept="application/pdf,.pdf" id="file">
 <svg viewBox="0 0 32 32"><path d="M19 3H8a2 2 0 0 0-2 2v22a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V10zM19 3v7h7M16 14v10m-5-5h10"/></svg>
 <span id="dropTip" data-t="将 PDF 拖到这里，或点击选择|Drop a PDF here or click to browse"></span>
 <b id="filename" data-t="选择 PDF|Choose a PDF"></b>
 <small id="details" data-t="最多 32 MB · 300 页|Up to 32 MB · 300 pages"></small></label></section>
 <section id="options">
-<div class="row" id="modeRow"><span data-t="打印方式|Print"></span><div class="switches" id="mode"><button aria-pressed="true" data-t="单面|1-sided"></button><button id="duplex" aria-pressed="false" data-t="双面|2-sided"></button></div></div>
+<div class="row"><label for="copies" data-t="打印份数|Copies"></label><div class="counter">
+<button id="less" aria-label="−">−</button><input id="copies" value="1" maxlength="6" inputmode="numeric" autocomplete="off"><button id="more" aria-label="+">+</button></div></div>
+<div class="row" id="batch" hidden>
+<label><input id="collate" type="checkbox" checked><span data-t="逐份打印|Collate"></span></label>
+<label><input id="proof" type="checkbox"><span data-t="先试印一份|Print one first"></span></label></div>
+<div class="row" id="modeRow"><span data-t="打印方式|Print"></span><div class="switches" id="mode"><button aria-pressed="true" data-t="单面|1-sided"></button><button id="duplex" aria-pressed="false" data-t="双面|2-sided"></button><button hidden id="manual" aria-pressed="false" data-t="手动双面|Manual"></button></div></div>
 <div class="row" id="edgeRow" hidden><span data-t="翻页方式|Flip on"></span><div class="switches" id="edge"><button aria-pressed="true" data-t="沿左边翻|Left edge"></button><button aria-pressed="false" data-t="沿上边翻|Top edge"></button></div></div>
 <div class="row" id="colorRow" hidden><span id="colorLabel" data-t="颜色|Color"></span><div class="switches" id="color" role="group" aria-labelledby="colorLabel"><button aria-pressed="true" data-t="黑白|B&amp;W"></button><button aria-pressed="false" data-t="彩色|Color"></button></div></div>
-<label class="row"><span data-t="页码|Pages"></span><input id="range" maxlength="300" autocomplete="off"></label>
+<label class="row"><span data-t="页码|Pages"></span><select id="filter">
+<option value="all" data-t="全部|All pages"></option><option value="range" data-t="指定页码|Page range"></option>
+<option value="odd" data-t="仅奇数页|Odd pages"></option><option value="even" data-t="仅偶数页|Even pages"></option>
+<option value="one" data-t="仅一页|One page"></option><option value="from" data-t="从指定页到末页|From page…"></option>
+<option value="exclude" data-t="排除页码|Exclude pages"></option></select></label>
+<div id="entry" hidden><input id="range" maxlength="300" autocomplete="off"></div>
 </section>
 <small id="calibrate" hidden data-t="双面打印前，请先在 Mac 的「智能双面打印」中校准这台打印机。|Calibrate this printer in Smart Duplex Printing on your Mac to enable two-sided printing."></small>
 <p id="meta"></p><button disabled id="print" data-t="开始打印|Print"></button></div>
@@ -164,6 +200,10 @@ svg { fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; s
 </div>
 <button id="back" disabled data-t="纸已放好，打印背面|Paper reloaded, print backs"></button>
 <button id="cancel" class="plain" data-t="放弃背面|Discard backs"></button></div>
+<div id="trial" hidden><div class="stack"><h2 data-t="已提交试印件|Test copy submitted"></h2>
+<small data-t="取走试印件，检查页序和方向。确认无误后再继续。|Collect the test copy and check the order and orientation before continuing."></small>
+<p id="left"></p></div>
+<button id="resume"></button><button class="plain" id="end" data-t="结束本次打印|End this job"></button></div>
 <div id="done" hidden><div class="stack"><h2 data-t="已提交到打印机|Sent to printer"></h2><small data-t="请在打印机旁确认出纸情况。|Check the printed pages at the printer."></small></div>
 <button id="next" data-t="继续打印|Print another document"></button></div>
 <p id="message" role="alert"></p>
@@ -179,7 +219,9 @@ auth:t('请重新扫描 Mac 上的二维码。','Scan the QR code on your Mac ag
 invalid:t('请选择允许打印、未加密的 PDF，最多 32 MB 和 300 页。','Choose a printable, unlocked PDF up to 32 MB and 300 pages.'),
 sides:t('打印机不支持所选翻边方式。请重新打开配对链接。','Binding unavailable. Reopen the pairing link.'),
 color:t('此打印机不支持所选颜色，请重新扫码。','Color mode unavailable. Scan the QR code again.'),
-range:t('请检查打印页码。','Check the page range.'),
+range:t('请检查页码，至少保留一页。','Check the range. Select at least one page.'),
+copies:t('请输入 1 到 99 的整数。','Enter a whole number from 1 to 99.'),
+expired:t('文件已过期，请重新选择 PDF。','File expired. Choose your PDF again.'),
 calibration:t('请先在 Mac 上校准打印机。','Calibrate this printer on the Mac first.'),
 busy:t('另一份任务在打印或等待回纸，请稍后重试。','Another job is printing or waiting for paper. Try again later.'),
 missing:t('任务已结束，请确认出纸情况。','This session has ended. Check the printer.'),
@@ -190,8 +232,10 @@ offline:t('连接中断，请检查 Mac 和打印队列后再操作。','Connect
 }
 const secret=location.hash.slice(1),key='job-'+secret
 let job=null,pageCount=0,double=false,topEdge=false,autoDuplex=false,color='monochrome',busy=false,timer,pdf=null
-try { job=sessionStorage.getItem(key) } catch {}
-function show(id){for(const s of ['form','wait','done'])$(s).hidden=s!==id;$('message').textContent=''}
+let fileID=null,trial=null,hasAuto=false,long=false,short=false
+$('copies').value='1';$('collate').checked=true;$('proof').checked=false;$('filter').value='all'
+try { job=sessionStorage.getItem(key);trial=JSON.parse(sessionStorage.getItem(key+'-trial')) } catch {}
+function show(id){for(const s of ['form','wait','trial','done'])$(s).hidden=s!==id;$('message').textContent=''}
 function error(e){$('message').textContent=errors[e.message]||errors.offline}
 async function api(action,params={},file){
  const res=await fetch('/api/'+action+'?'+new URLSearchParams(params),{method:'POST',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/pdf'},body:file})
@@ -202,7 +246,12 @@ async function api(action,params={},file){
 }
 function selected(){
  const range=$('range').value.normalize('NFKC').trim().replace(/[、;]/g,',').replace(/[–—~至]/g,'-')
- if(!range)return pageCount
+ const kind=$('filter').value
+ if(kind==='all')return pageCount
+ if(kind==='odd')return Math.ceil(pageCount/2)
+ if(kind==='even')return Math.floor(pageCount/2)
+ if(kind==='one'||kind==='from')return /^\d+$/.test(range)&&+range>0&&+range<=pageCount?(kind==='one'?1:pageCount-Number(range)+1):0
+ if(!range)return 0
  const set=new Set()
  for(const part of range.split(',')){
   const m=part.match(/^\s*(\d+)\s*(?:-\s*(\d+)\s*)?$/)
@@ -211,24 +260,58 @@ function selected(){
   if(a<1||a>b||b>pageCount)return 0
   for(let i=a;i<=b;i++)set.add(i)
  }
- return set.size
+ return kind==='exclude'?pageCount-set.size:set.size
+}
+function copies(){
+ const digits=$('copies').value.normalize('NFKC')
+ return /^\d{1,2}$/.test(digits)?Number(digits):0
 }
 function update(){
- const n=selected(),s=double?Math.ceil(n/2):n
+ const n=selected(),s=double?Math.ceil(n/2):n,c=copies(),proof=c>1&&$('proof').checked
  const single=n===1
  $('modeRow').hidden=single
  $('edgeRow').hidden=single||!double
  $('calibrate').hidden=single||!$('duplex').disabled
- $('print').disabled=!n||busy
- $('file').disabled=busy
- $('meta').textContent=!pageCount?'':!n?errors.range:t('A4 · '+n+' 页 · '+s+' 张纸','A4 · '+n+(n===1?' page':' pages')+' · '+s+(s===1?' sheet':' sheets'))+(double&&n>1&&n%2?t('，末张背面印占位点',' · A small dot marks the blank back'):'')
+ $('batch').hidden=c<=1
+ if(c===1){$('proof').checked=false;$('collate').checked=true}
+ $('less').disabled=busy||c<=1
+ $('more').disabled=busy||c>=99
+ $('print').disabled=!n||!c||busy
+ for(const id of ['file','filter','range','copies','proof','collate'])$(id).disabled=busy
+ $('print').textContent=proof?t('先试印 1 份','Print one test copy'):c>1?t('打印 '+c+' 份','Print '+c+' copies'):t('开始打印','Print')
+ $('meta').textContent=!c?errors.copies:!pageCount?'':!n?errors.range:
+   t('A4 · '+n+' 页 × '+c+' 份 · 共 '+s*c+' 张纸','A4 · '+n+(n===1?' page':' pages')+' × '+c+' · '+s*c+(s*c===1?' sheet':' sheets'))+
+   (double&&!autoDuplex&&n>1&&n%2?t(' · 末张背面印占位点',' · Mark on each spare back'):'')
+}
+for(const [id,delta] of [['less',-1],['more',1]])$(id).onclick=()=>{
+ if(busy)return
+ $('copies').value=String(Math.min(99,Math.max(1,copies()+delta)));update()
+}
+$('copies').oninput=$('proof').onchange=update
+$('filter').onchange=()=>{
+ const kind=$('filter').value,number=['one','from'].includes(kind)
+ $('entry').hidden=['all','odd','even'].includes(kind);$('range').value=''
+ $('range').placeholder=number?t('输入页码','Page number'):t('例如 1-3，5','e.g. 1-3, 5')
+ $('range').inputMode=number?'numeric':'text'
+ $('range').setAttribute?.('aria-label',$('range').placeholder)
+ if(!$('entry').hidden)$('range').focus?.()
+ update()
+}
+function binding(automatic){
+ autoDuplex=automatic
+ topEdge=automatic&&!long
+ const [a,b]=$('edge').children
+ a.textContent=automatic?t('长边翻转','Long edge'):t('沿左边翻','Left edge')
+ b.textContent=automatic?t('短边翻转','Short edge'):t('沿上边翻','Top edge')
+ a.disabled=automatic&&!long;b.disabled=automatic&&!short
+ a.setAttribute('aria-pressed',!topEdge);b.setAttribute('aria-pressed',topEdge)
 }
 for(const id of ['mode','edge','color']){
  const buttons=Array.from($(id).children)
  buttons.forEach((b,i)=>b.onclick=()=>{
   if(busy||b.disabled)return
   buttons.forEach(x=>x.setAttribute('aria-pressed',x===b))
-  if(id==='mode')double=!!i
+  if(id==='mode'){double=!!i;binding(hasAuto&&i!==2)}
   else if(id==='edge')topEdge=!!i
   else color=i?'color':'monochrome'
   update()
@@ -248,12 +331,18 @@ upload.ondrop=e=>{
 }
 async function inspect(f){
  if(busy)return
- pdf=null;pageCount=0;$('range').value='';$('message').textContent=''
- if(!f){update();return}
+ const replacing=!!pdf
+ if(fileID)api('release',{file:fileID}).catch(()=>{})
+ fileID=null;pdf=null;pageCount=0;$('range').value='';$('filter').value='all';$('entry').hidden=true;$('message').textContent=''
+ if(replacing){$('copies').value='1';$('proof').checked=false;$('collate').checked=true}
+ $('pick').classList?.remove('loaded')
+ if(!f){$('filename').textContent=t('选择 PDF','Choose a PDF');$('details').textContent='';update();return}
  busy=true;update();$('filename').textContent=f.name;$('details').textContent='…'
  try{
   if(f.size>32*1024*1024||(!/\.pdf$/i.test(f.name)&&f.type!=='application/pdf'))throw Error('invalid')
-  pageCount=(await api('inspect',{},f)).pages;pdf=f
+  const info=await api('inspect',{},f)
+  pageCount=info.pages;fileID=info.file||null;pdf=f
+  $('pick').classList?.add('loaded')
   $('details').textContent=t('共 '+pageCount+' 页',pageCount+(pageCount===1?' page':' pages'))
  }catch(e){error(e);$('details').textContent='';$('file').value=''}
  finally{busy=false;update()}
@@ -290,40 +379,73 @@ async function poll(){
  if(job&&!busy)timer=setTimeout(poll,3000)
 }
 function finish(view){$('guide').hidden=true;$('reload').textContent='';$('status').textContent='';clearTimeout(timer);job=null;try{sessionStorage.removeItem(key)}catch{}show(view)}
+function review(res){
+ trial=res
+ try{sessionStorage.setItem(key+'-trial',JSON.stringify(trial))}catch{}
+ finish('trial')
+ $('left').textContent=t('试印件已计入总份数，请在 30 分钟内继续。','The test copy counts toward the total. Continue within 30 minutes.')
+ $('resume').textContent=t('继续打印剩余 '+res.remaining+' 份','Print remaining '+res.remaining)
+}
+function clearTrial(){
+ trial=null
+ try{sessionStorage.removeItem(key+'-trial')}catch{}
+}
+$('end').onclick=()=>{
+ if(busy)return
+ if(trial)api('release',{file:trial.resume}).catch(()=>{})
+ clearTrial();location.reload()
+}
 async function submit(action){
  if(busy)return
  if(action==='cancel'&&!confirm(t('放弃背面？已提交的任务仍会打印。','Discard backs? Submitted pages will still print.')))return
- busy=true;clearTimeout(timer);update();$('back').disabled=$('cancel').disabled=true;$('message').textContent=''
+ if(action==='print'&&(!selected()||!copies()||!pdf||$('form').hidden))return
+ busy=true;clearTimeout(timer);update();$('resume').disabled=$('back').disabled=$('cancel').disabled=true;$('message').textContent=''
  try{
-  const res=action==='print'?await api('print',{range:$('range').value.trim(),mode:double&&selected()>1?'duplex':'single',edge:autoDuplex?(topEdge?'short':'long'):(topEdge?'top':'left'),color},pdf):await api(action,{job})
+  let res
+  if(action==='print'){
+   const params={range:$('range').value.trim(),filter:$('filter').value,mode:double&&selected()>1?(hasAuto&&!autoDuplex?'manual':'duplex'):'single',
+    edge:autoDuplex?(topEdge?'short':'long'):(topEdge?'top':'left'),color,copies:copies(),collate:+$('collate').checked,proof:+$('proof').checked}
+   if(fileID)params.file=fileID
+   res=await api('print',params,fileID?undefined:pdf)
+   fileID=null
+  }else if(action==='continue'){
+   if(!trial)return
+   res=await api('continue',{resume:trial.resume})
+   clearTrial()
+  }else res=await api(action,{job})
   if(res.job){job=res.job;try{sessionStorage.setItem(key,job)}catch{}show('wait')}
-  else finish(action==='cancel'?'form':'done')
- }catch(e){error(e)}
- finally{busy=false;$('cancel').disabled=false;update();if(job)poll()}
+  else if(res.resume)review(res)
+  else if(action==='cancel'){finish('form');$('copies').value='1';if(!pdf)location.reload()}
+  else finish('done')
+ }catch(e){
+  if(e.message==='expired'){
+   clearTrial();fileID=null;pdf=null;pageCount=0;$('file').value='';show('form')
+   $('filename').textContent=t('重新选择 PDF','Choose PDF again');$('details').textContent=''
+  }
+  error(e)
+ }
+ finally{busy=false;$('cancel').disabled=$('resume').disabled=false;update();if(job)poll()}
 }
-for(const id of ['print','back','cancel'])$(id).onclick=()=>submit(id)
+for(const id of ['print','back','cancel','resume'])$(id).onclick=()=>submit(id==='resume'?'continue':id)
 $('next').onclick=()=>location.reload()
 async function start(){
  if(!secret){error(Error('auth'));return}
  try{
   const info=await api('info')
   $('name').textContent=info.printer
-  const sides=info.sides||[],long=sides.includes('two-sided-long-edge'),short=sides.includes('two-sided-short-edge')
-  autoDuplex=long||short
-  $('duplex').disabled=!(autoDuplex||info.calibrated)
-  $('calibrate').hidden=autoDuplex||info.calibrated
-  if(autoDuplex){
-   $('duplex').textContent=t('自动双面','2-sided')
-   topEdge=!long
-   const [a,b]=$('edge').children
-   a.textContent=t('长边翻转','Long edge');b.textContent=t('短边翻转','Short edge')
-   a.disabled=!long;b.disabled=!short
-   a.setAttribute('aria-pressed',!topEdge);b.setAttribute('aria-pressed',topEdge)
-  }
+  const sides=info.sides||[]
+  long=sides.includes('two-sided-long-edge');short=sides.includes('two-sided-short-edge')
+  hasAuto=long||short
+  $('duplex').disabled=!(hasAuto||info.calibrated)
+  $('calibrate').hidden=hasAuto||info.calibrated
+  $('manual').hidden=!(hasAuto&&info.calibrated)
+  if(hasAuto)$('duplex').textContent=t('自动双面',info.calibrated?'Auto':'2-sided')
+  binding(hasAuto)
   $('colorRow').hidden=!info.colorSupported
   color=info.colorSupported&&info.colorDefault==='color'?'color':'monochrome'
   Array.from($('color').children).forEach((button,i)=>button.setAttribute('aria-pressed',!!i===(color==='color')))
-  show(job?'wait':'form')
+  update();show(job?'wait':'form')
+  if(!job&&trial?.resume)review(trial)
   if(job)poll()
  }catch(e){error(e)}
 }

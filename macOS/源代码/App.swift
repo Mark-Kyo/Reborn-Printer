@@ -4,12 +4,20 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private final class Lifecycle: NSObject, NSApplicationDelegate {
+    weak var model: PrintModel?
+    weak var wifi: Wireless?
+    func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        if model?.submitting == true { return .terminateCancel }
+        return confirmLeaving(model, wireless:wifi?.waiting == true) ? .terminateNow : .terminateCancel
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool {
         !UserDefaults.standard.bool(forKey:"air") && !UserDefaults.standard.bool(forKey:"web")
     }
 }
 
+#if !SCREEN_TEST
 @main
+#endif
 struct RebornApp: App {
     @NSApplicationDelegateAdaptor(Lifecycle.self) private var delegate
     @StateObject private var model:PrintModel
@@ -18,6 +26,14 @@ struct RebornApp: App {
     @AppStorage("uiLanguage") private var language = "system"
     @State private var settingsOpen = false
     init() {
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey:"copied21") {
+            let old = defaults.persistentDomain(forName:"local.rebornprinter.mac") ?? [:]
+            for key in ["calibration","queue","uiLanguage","uiTheme","awake","startPage"] {
+                if let value = old[key] { defaults.set(value,forKey:key) }
+            }
+            defaults.set(true,forKey:"copied21")
+        }
         let model = PrintModel()
         _model = StateObject(wrappedValue:model)
         _wifi = StateObject(wrappedValue:Wireless(gate:model.gate,profile:model.profile))
@@ -26,6 +42,8 @@ struct RebornApp: App {
         Window("Reborn Printer",id:"main") {
             MainView(model:model,wifi:wifi,settingsOpen:$settingsOpen)
                 .id(language)
+                .onAppear { delegate.model = model; delegate.wifi = wifi }
+                .background(CloseGuard(model:model))
                 .preferredColorScheme(AppTheme(rawValue:theme)?.scheme)
                 .sheet(isPresented:$settingsOpen) { PreferencesPage(wifi:wifi) }
                 .onOpenURL { wifi.wirelessPage = false; model.open([$0]) }
@@ -49,7 +67,7 @@ struct RebornApp: App {
     }
 }
 
-private struct MainView: View {
+struct MainView: View {
     @ObservedObject var model: PrintModel
     @ObservedObject var wifi: Wireless
     @Binding var settingsOpen: Bool
@@ -72,7 +90,7 @@ private struct MainView: View {
         VStack(spacing:18) {
             ZStack {
                 ModePicker(wireless:$wifi.wirelessPage)
-                    .disabled(!model.canNavigate && !wifi.wirelessPage)
+                    .disabled(!model.canSwitchDevice && !wifi.wirelessPage)
                 HStack {
                     ConnectionIndicator(wifi:wifi, details:$showsDevices)
                     Spacer()
@@ -98,9 +116,29 @@ private struct MainView: View {
         .padding(.top,8).padding(.bottom,22)
         .frame(width:774,height:616)
         .background { WindowMaterial() }
+        .disabled(model.submitting)
+        .overlay {
+            if model.submitting {
+                HStack(spacing:10) {
+                    ProgressView().controlSize(.small)
+                    Text(tr("正在提交到打印队列…","Submitting to the print queue…"))
+                }.padding(18).background(.regularMaterial,in:RoundedRectangle(cornerRadius:16))
+            }
+        }
         .onAppear { model.selectTarget(wifi.current) }
         .onChange(of:wifi.current) { model.selectTarget($0) }
-        .onChange(of:model.canNavigate) { if $0 { model.selectTarget(wifi.current) } }
+        .onChange(of:model.canSwitchDevice) { if $0 { model.selectTarget(wifi.current) } }
+        .task(id: model.target?.id) {
+            guard let device = model.target else { return }
+            #if SCREEN_TEST
+            let caps = device.capabilities
+            #else
+            let caps = await Task.detached(priority:.userInitiated) { device.readCapabilities() }.value
+            #endif
+            guard !Task.isCancelled else { return }
+            model.updateCapabilities(caps, for:device.id)
+        }
+        .onChange(of:model.canSwitchDevice) { wifi.localLocked = !$0 }
         .onReceive(model.$profile) { wifi.profile = $0 }
         .overlay {
             if targeting && model.canOpen {
@@ -115,10 +153,15 @@ private struct MainView: View {
         }
         .onChange(of: model.pages) { _ in previewIndex = 0 }
         .onChange(of: model.document) { _ in previewIndex = 0 }
-        .onChange(of: model.customRange) { editingRange = $0 }
+        .onChange(of:model.copiesText) { _ in
+            if model.copies == 1 { model.proof = false; model.collate = true }
+            model.exported = nil
+        }
+        .onChange(of:model.kind) { _ in model.exported = nil }
+        .onChange(of:model.proof) { _ in model.exported = nil }
         .sheet(isPresented: $model.previewing) {
             if let document = model.document, !model.pages.isEmpty {
-                SelectionPreview(document: document, pages: Array(model.pages), parts: model.parts, index: $previewIndex)
+                SelectionPreview(document: document, pages: Array(model.pages), parts: model.parts, duplex:model.plan.duplex, index: $previewIndex)
             }
         }
         .alert("Reborn Printer", isPresented: Binding(
@@ -141,7 +184,7 @@ private struct MainView: View {
             Button(tr("结束并返回首页","End and Return Home"), role: .destructive, action: model.endJob)
         } message: {
             Text(model.pending.isEmpty
-                 ? tr("已经提交到系统的打印作业会继续处理。","Jobs already sent to the printer will continue.")
+                 ? tr("尚未提交的背面或剩余份数将被放弃，已提交的作业会继续处理。","Unsubmitted backs or copies will be discarded. Submitted jobs will continue.")
                  : tr("还剩 \(model.pending.count) 份文档未载入。返回首页会清空队列，已提交的任务将继续打印。","Returning home clears \(model.pending.count) queued files. Submitted jobs will continue."))
         }
     }
@@ -168,13 +211,9 @@ private struct MainView: View {
                 fileCard
                 switch model.stage {
                 case .ready:
-                    if document.pageCount == 1 {
+                    HStack(spacing:16) {
+                        settings
                         preview(document)
-                    } else {
-                        HStack(spacing:16) {
-                            settings
-                            preview(document)
-                        }
                     }
                     actions
                 case .reload:
@@ -196,7 +235,7 @@ private struct MainView: View {
     private var calibrate:some View {
         Button(action:model.startCalibration) {
             Label(tr("校准打印机","Calibrate Printer"),systemImage:"slider.horizontal.3")
-        }.buttonStyle(ActionStyle()).disabled(wifi.current == nil)
+        }.buttonStyle(ActionStyle()).disabled(wifi.current == nil || !model.canSwitchDevice || !model.capabilitiesReady)
     }
 
     private var printerStrip:some View {
@@ -211,13 +250,9 @@ private struct MainView: View {
                     model.gate.release("local"); model.calibrating = false
                 }.buttonStyle(ActionStyle())
             } else {
-                if let printer = wifi.current {
-                    Text(printer.name).font(.system(size:14,weight:.medium)).lineLimit(1).truncationMode(.middle)
-                    if printer.matches(model.profile) {
-                        Label(tr("已校准","Calibrated"),systemImage:"checkmark.circle.fill").foregroundStyle(.green).fixedSize()
-                    }
-                } else {
-                    Text(wifi.available.isEmpty ? wifi.deviceText : tr("请在无线打印中选择设备","Select a device in Wireless Printing")).foregroundStyle(.secondary)
+                printerPicker.frame(maxWidth:300)
+                if model.calibrated {
+                    Label(tr("已校准","Calibrated"),systemImage:"checkmark.circle.fill").foregroundStyle(.green).fixedSize()
                 }
                 if !wifi.hasNetwork {
                     Label(wifi.networkText,systemImage:"wifi.slash").font(.callout).foregroundStyle(.secondary)
@@ -270,7 +305,7 @@ private struct MainView: View {
             }
             Spacer()
             if model.stage == .ready {
-                if model.plan.needsBacks { calibrate }
+                if model.plan.needsBacks && model.remaining == 0 && model.calibrated { calibrate }
                 if model.canOpen {
                     Button(action: model.choose) {
                         Label(tr("更换文件","Replace"), systemImage: "arrow.triangle.2.circlepath")
@@ -287,18 +322,20 @@ private struct MainView: View {
 
     private var fileDetails: String {
         let pages = model.document?.pageCount ?? 0
-        let sheets = model.plan.sheetCount
-        if !model.pending.isEmpty {
-            return tr("本组 \(pages) 页 · \(sheets) 张纸 · 还有 \(model.pending.count) 份待载入","\(pages) pages · \(sheets) sheets · \(model.pending.count) files remaining")
+        if model.proofPending || model.proof && model.copies > 1 && model.stage == .reload && model.remaining == 0 {
+            return tr("试印 1 份 · \(model.plan.sheetCount) 张纸 · 剩余 \(model.copies-1) 份","Test copy · \(model.plan.sheetCount) sheets · \(model.copies-1) remaining")
         }
-        let pageText = pages == 1 ? "1 page" : "\(pages) pages"
-        let sheetText = sheets == 1 ? "1 sheet" : "\(sheets) sheets"
-        return tr("共 \(pages) 页  ·  已选 \(model.pages.count) 页  ·  需要 \(sheets) 张纸","\(pageText)  ·  \(model.pages.count) selected  ·  \(sheetText)")
+        if model.remaining > 0 {
+            return tr("剩余 \(model.remaining) 份 · 本轮 \(model.plan.sheetCount) 张纸","Remaining ×\(model.remaining) · \(model.plan.sheetCount) sheets")
+        }
+        let sheets = model.totalSheets
+        let text = tr("已选 \(model.pages.count)/\(pages) 页 · \(model.copies) 份 · 共 \(sheets) 张纸","\(model.pages.count)/\(pages) pages · ×\(model.copies) · \(sheets) sheets")
+        return model.pending.isEmpty ? text : text + tr(" · 待载入 \(model.pending.count) 个"," · \(model.pending.count) pending")
     }
 
     private var printerReady: Bool {
         guard let current = wifi.current else { return false }
-        return current.id == model.target?.id
+        return current.id == model.target?.id && model.capabilitiesReady
     }
 
     private var modalOpen: Bool {
@@ -325,7 +362,7 @@ private struct MainView: View {
     private var stackSettings: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(tr("每份另起一张纸","Start each file on a new sheet")).font(.headline)
+                Text(tr("每个文件另起一张","Each file starts fresh")).font(.headline)
                 Spacer()
                 Button {
                     showsFiles = true
@@ -352,126 +389,197 @@ private struct MainView: View {
                         .onExitCommand { showsFiles = false }
                     }
             }
-            Text(stackHint).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+
         }
     }
 
     private var stackHint: String {
-        if !model.plan.needsBacks { return tr("本组均为单页文档，一次即可印完。","Each file has one page. Print the stack in a single pass.") }
+        if !model.plan.needsBacks { return tr("无需回纸。","No reload needed.") }
         if model.parts.contains(where: { !$0.pages.count.isMultiple(of: 2) }) {
             return tr("整叠回纸一次。奇数页文件的末页背面会印一个小圆点，确保走纸。","Reload once. A tiny dot on each spare back keeps the sheets in order.")
         }
         return tr("先打印所有正面，再整叠放回打印背面。","Print all fronts, then reload the stack once for the backs.")
     }
 
-    private var settings: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            if model.combined {
-                stackSettings
-            } else {
-                HStack {
-                    Text(tr("打印范围","Pages")).font(.headline)
-                    Spacer()
-                    Picker(tr("打印范围","Pages"), selection: $model.customRange) {
-                        Text(tr("全部","All")).tag(false)
-                        Text(tr("指定页码","Range")).tag(true)
-                    }.labelsHidden().pickerStyle(.segmented).frame(width: 186)
+    private var printerPicker: some View {
+        Picker(tr("打印机", "Printer"), selection: Binding(get: { wifi.selected }, set: { id in
+            if wifi.active && id != wifi.selected {
+                let alert = NSAlert()
+                alert.messageText = tr("同时切换共享打印机？","Switch the shared printer too?")
+                alert.informativeText = tr("旧配对链接将失效，请重新扫码。","The old pairing link will expire. Scan the new code.")
+                alert.addButton(withTitle: tr("取消","Cancel"))
+                alert.addButton(withTitle: tr("切换","Switch"))
+                guard alert.runModal() == .alertSecondButtonReturn else { return }
+            }
+            wifi.choose(id)
+            model.selectTarget(wifi.current)
+        })) {
+            if wifi.current == nil {
+                Text(wifi.available.isEmpty ? wifi.deviceText : tr("选择打印机","Choose printer")).tag(wifi.selected)
+            }
+            ForEach(wifi.available) { printer in
+                Text(printer.name).lineLimit(1).truncationMode(.middle).tag(printer.id)
+            }
+        }.labelsHidden().disabled(wifi.waiting || !model.canSwitchDevice || wifi.available.isEmpty)
+    }
+
+    private var quantity: some View {
+        HStack(spacing: 6) {
+            Text(tr("份数","Copies")).fontWeight(.medium)
+            HStack(spacing:2) {
+            Button { model.copiesText = String(max(1,model.copies-1)) } label: {
+                Image(systemName:"minus").frame(width:28,height:24).contentShape(Rectangle())
+            }.disabled(model.copies <= 1).accessibilityLabel(tr("减少份数","Fewer copies"))
+            TextField("1",text:$model.copiesText)
+                .textFieldStyle(.plain).monospacedDigit().multilineTextAlignment(.center)
+                .frame(width:42,height:22).background(.background,in:Capsule()).accessibilityLabel(tr("打印份数，1 到 99","Copies, 1 to 99"))
+            Button { model.copiesText = String(min(99,model.copies+1)) } label: {
+                Image(systemName:"plus").frame(width:28,height:24).contentShape(Rectangle())
+            }.disabled(model.copies >= 99).accessibilityLabel(tr("增加份数","More copies"))
+            }.buttonStyle(.borderless).padding(3).background(.secondary.opacity(0.10),in:Capsule())
+            Spacer()
+            if model.target?.capabilities.supportsColor == true && !model.usePanel {
+                Picker(tr("颜色","Color"),selection:$model.color) {
+                    Text(tr("黑白","B&W")).tag(PrintColor.monochrome)
+                    Text(tr("彩色","Color")).tag(PrintColor.color)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:134)
+            }
+        }
+    }
+
+    @ViewBuilder private var pageControls: some View {
+        if model.combined {
+            stackSettings
+        } else if (model.document?.pageCount ?? 0) > 1 {
+            HStack {
+                Text(tr("页码","Pages")).fontWeight(.medium)
+                Spacer()
+                if [.range,.from,.one,.exclude].contains(model.filter) {
+                    TextField(model.filter == .from || model.filter == .one ? tr("页码","Page") : tr("如 1-3，5","e.g. 1-3, 5"), text:$model.rangeText)
+                        .textFieldStyle(.roundedBorder).frame(maxWidth:142).focused($editingRange)
+                        .onExitCommand { editingRange = false }
+                        .accessibilityLabel(model.filter.title)
                 }
-                if model.customRange {
-                    TextField(tr("例如 1-3，5，8-10","e.g. 1-3, 5, 8-10"), text: $model.rangeText)
-                        .focused($editingRange).onExitCommand { editingRange = false }.textFieldStyle(.roundedBorder).controlSize(.large)
-                        .accessibilityLabel(tr("指定页码","Page range"))
-                    if let error = model.rangeError {
-                        Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red).font(.callout)
-                    } else if model.plan.needsBacks {
-                        Text(tr("按原文顺序自动去重，所选第一页印在正面。","Duplicates are removed. The first selection starts on the front."))
-                            .font(.callout).foregroundStyle(.secondary)
-                    } else {
-                        Text(tr("用逗号分隔多个页码，或用短横线指定范围。","Use commas to separate pages and a hyphen for a range."))
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                }
+                Picker(tr("打印范围","Pages"), selection: Binding(get:{model.filter},set:{filter in
+                    let current = model.pages.isEmpty ? 1 : model.pages[model.pages.index(model.pages.startIndex,offsetBy:min(previewIndex,model.pages.count-1))]
+                    model.rangeText = [.one,.from].contains(filter) ? String(current) : ""
+                    model.filter = filter
+                    editingRange = [.range,.exclude].contains(filter)
+                })) {
+                    ForEach(PageFilter.allCases,id:\.self) { Text($0.title).tag($0) }
+                }.labelsHidden().frame(width:162)
+            }
+            if let error = model.rangeError {
+                Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true)
+            }
+        }
+    }
+
+    private var moreOptions: some View {
+        VStack(alignment:.leading,spacing:15) {
+            Text(tr("更多打印设置","More print settings")).font(.headline)
+            if model.kind != .automatic {
+                Toggle(tr("使用系统打印窗口","Use system print dialog"),isOn:$model.systemPanel)
+                Text(tr("可另选纸张、纸盒和颜色。每轮保持 1 份、所有页、单面、正常顺序。","Choose paper, tray and color there. Keep 1 copy, all pages, single-sided and normal order."))
+                    .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal:false,vertical:true)
             }
             if model.plan.needsBacks {
-                duplexSettings
-                Spacer(minLength: 0)
                 Divider()
-                pageRow(tr("正面","Front"), model.plan.fronts)
-                pageRow(tr("背面","Back"), model.plan.backs)
-            } else {
-                Spacer(minLength: 0)
-                if !model.pages.isEmpty {
-                    Divider()
-                    pageRow(tr("打印页码","Pages to print"), model.plan.fronts)
+                Picker(tr("背面页序","Back order"),selection:$model.reverse) {
+                    Text(tr("升序","Ascending")).tag(false)
+                    Text(tr("降序","Descending")).tag(true)
+                }.pickerStyle(.segmented)
+                Toggle(tr("竖向纸沿左边翻时，背面旋转 180°","Rotate portrait backs 180° for left binding"),isOn:$model.rotate)
+                reloadPickers
+            }
+            if model.plan.duplex {
+                pageRow(model.plan.needsBacks ? tr("正面","Front") : tr("页序","Order"), model.plan.fronts)
+                if model.plan.needsBacks { pageRow(tr("背面","Back"),model.plan.backs) }
+            }
+            HStack { Spacer(); Button(tr("完成","Done")) { moreSettings = false }.keyboardShortcut(.defaultAction) }
+        }.padding(20).frame(width:430).onExitCommand { moreSettings = false }
+    }
+
+    @ViewBuilder private var outputControls: some View {
+        if model.pages.count > max(1, model.parts.count) {
+            Picker(tr("打印方式","Mode"),selection:$model.kind) {
+                Text(PrintKind.single.title).tag(PrintKind.single)
+                Text(PrintKind.manual.title).tag(PrintKind.manual)
+                if model.target?.capabilities.duplex.automatic == true {
+                    Text(PrintKind.automatic.title).tag(PrintKind.automatic)
+                }
+            }.pickerStyle(.segmented).labelsHidden().controlSize(.large)
+            if model.kind == .automatic {
+                HStack {
+                    Text(tr("翻页方式","Binding")).fontWeight(.medium)
+                    Spacer()
+                    Picker(tr("翻页方式","Binding"),selection:$model.autoEdge) {
+                        ForEach(model.target?.capabilities.duplex.modes.filter({$0 != .single}) ?? [],id:\.self) { side in
+                            Text(side == .long ? tr("长边翻转","Long edge") : tr("短边翻转","Short edge")).tag(side)
+                        }
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:210)
+                }
+            } else if model.kind == .manual {
+                HStack {
+                    Text(tr("翻页方式","Binding")).fontWeight(.medium)
+                    Spacer()
+                    Picker(tr("翻页方式","Binding"),selection:$model.edge) {
+                        Label(tr("沿左边翻","Left edge"),systemImage:"book").tag(BindingEdge.left)
+                        Label(tr("沿上边翻","Top edge"),systemImage:"calendar").tag(BindingEdge.top)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:210)
+                }
+                if model.plan.unpaired != nil && model.copies == 1 {
+                    HStack {
+                        Text(tr("奇数页回纸","Odd page")).fontWeight(.medium)
+                        Spacer()
+                        Picker(tr("奇数页回纸","Odd page"),selection:$model.reloadAll) {
+                            Text(tr("整叠放回","Reload all")).tag(true)
+                            Text(tr("取出末页","Set aside")).tag(false)
+                        }.labelsHidden().pickerStyle(.segmented).frame(width:210)
+                    }
                 }
             }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .panel()
     }
 
-    @ViewBuilder private var duplexSettings: some View {
-        Divider()
-        HStack {
-            Text(tr("翻页方式","Flip on")).font(.headline)
-            Spacer()
-            Button { moreSettings = true } label: {
-                Label(tr("背面和回纸设置","Back & reload settings"), systemImage: "gearshape")
-            }
-            .buttonStyle(.plain).foregroundStyle(accent)
-            .popover(isPresented: $moreSettings) {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(tr("背面和回纸设置","Back & reload settings")).font(.headline)
-                    Picker(tr("背面页序","Back order"), selection: $model.reverse) {
-                        Text(tr("升序","Ascending")).tag(false)
-                        Text(tr("降序","Descending")).tag(true)
-                    }.pickerStyle(.segmented)
-                    Toggle(tr("竖向纸沿左边翻时，背面旋转 180°","Rotate backs 180° for portrait left-edge binding"), isOn: $model.rotate)
-                    reloadPickers
-                    HStack {
-                        Spacer()
-                        Button(tr("完成","Done")) { moreSettings = false }.keyboardShortcut(.defaultAction)
-                    }
-                }.padding(20).frame(width: 440)
-                .onExitCommand { moreSettings = false }
-            }
-        }
-        HStack(spacing: 10) {
-            edgeButton(.left, tr("沿左边翻","Left edge"), "book")
-            edgeButton(.top, tr("沿上边翻","Top edge"), "calendar")
-        }
-        if let last = model.plan.unpaired {
+    private var settings: some View {
+        VStack(alignment:.leading,spacing:12) {
             HStack {
-                Text(tr("奇数页回纸","Odd page")).font(.headline)
-                Spacer()
-                Picker(tr("奇数页回纸","Odd page"), selection: $model.reloadAll) {
-                    Text(tr("整叠放回","Reload all")).tag(true)
-                    Text(tr("取出末页","Set aside")).tag(false)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 186)
+                Image(systemName:"printer").foregroundStyle(.secondary)
+                printerPicker.frame(maxWidth:.infinity)
+                Button { moreSettings = true } label: {
+                    Image(systemName:"slider.horizontal.3").frame(width:26,height:22)
+                }.help(tr("更多打印设置","More print settings")).accessibilityLabel(tr("更多打印设置","More print settings"))
+                    .popover(isPresented:$moreSettings) { moreOptions }
             }
-            Text(model.reloadAll ? tr("第 \(last) 页背面会印一个小圆点，确保正确走纸。","A small dot on the back of page \(last) ensures it feeds.") :
-                 tr("回纸前先取出第 \(last) 页所在的纸，背面完全留白。","Remove page \(last) before reloading to keep its back blank."))
-                .font(.callout).foregroundStyle(.secondary)
-        }
-    }
-
-    private func edgeButton(_ edge: BindingEdge, _ title: String, _ symbol: String) -> some View {
-        let selected = model.edge == edge
-        return Button { model.edge = edge } label: {
-            HStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 16))
-                Text(title).fontWeight(.medium)
-                Image(systemName: "checkmark.circle.fill").font(.callout).opacity(selected ? 1:0).accessibilityHidden(true)
+            Divider()
+            ScrollView {
+                VStack(alignment:.leading,spacing:13) {
+                    quantity
+                    if model.copies > 1 {
+                        HStack {
+                            if model.plan.sheetCount > model.runCopies {
+                                Toggle(tr("逐份打印","Collate"),isOn:$model.collate)
+                                    .help(tr("关闭后，按每张纸重复打印。","When off, repeat each sheet together."))
+                            }
+                            Spacer()
+                            Toggle(tr("先试印一份","Test one first"),isOn:$model.proof)
+                        }
+                    } else if model.copies == 0 {
+                        Text(tr("请输入 1 到 99 的整数。","Enter a number from 1 to 99.")).foregroundStyle(.red)
+                    }
+                    pageControls
+                    outputControls
+                }.padding(.vertical,3).padding(.horizontal,2).frame(maxWidth:.infinity,alignment:.leading)
             }
-            .foregroundStyle(selected ? accent : Color.secondary)
-            .frame(maxWidth: .infinity).frame(height: 40)
-            .background(selected ? accent.opacity(0.085) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(selected ? accent.opacity(0.6) : .primary.opacity(0.12)))
-            .contentShape(Rectangle())
+            Divider()
+            if model.plan.needsBacks {
+                pageRow(tr("正面","Front"),model.plan.fronts)
+                pageRow(tr("背面","Back"),model.plan.backs)
+            } else { pageRow(tr("打印页码","Pages"),model.plan.fronts) }
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .padding(18).frame(maxWidth:.infinity,maxHeight:.infinity).panel()
+        .disabled(model.remaining > 0)
     }
 
     private func pageRow(_ title: String, _ entries: [BatchPage]) -> some View {
@@ -513,7 +621,7 @@ private struct MainView: View {
                             } else {
                                 Text(tr("第 \(number) 页","Page \(number)")).fontWeight(.medium)
                             }
-                            if model.plan.needsBacks {
+                            if model.plan.duplex {
                                 Text(sheetLabel(index, parts: model.parts))
                                     .font(.callout).foregroundStyle(.secondary)
                             }
@@ -529,31 +637,64 @@ private struct MainView: View {
                     Text(tr("请输入有效页码","Enter a valid page range"))
                 }.foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        }.padding(16).frame(width: document.pageCount == 1 ? nil : 268).panel()
+        }.padding(16).frame(width:268).panel()
+    }
+
+    private var outputSummary: String {
+        if model.usePanel { return tr("系统打印窗口 · 1 份 · 所有页 · 单面","System dialog · 1 copy · All pages · Single-sided") }
+        let ink = model.color == .color ? tr("彩色","Color") : tr("黑白","B&W")
+        return "A4 · " + model.summaryKind.title + " · " + ink
+    }
+
+    private var outputHint: String {
+        if !printerReady { return wifi.current == nil ? tr("可先预览或导出 PDF","Preview or export a PDF") : tr("正在读取打印机…","Checking printer…") }
+        if model.needsCalibration { return tr("首次手动双面，请先用两张纸校准。","Calibrate with two sheets first.") }
+        if model.remaining > 0 { return tr("试印已计入总份数。","Test copy included in total.") }
+        if model.proof && model.copies > 1 { return tr("检查试印件后再印剩余份数。","Check the test copy before continuing.") }
+        if model.plan.setAside != nil { return tr("回纸前请取出末页。","Set the last sheet aside before reloading.") }
+        if model.plan.needsBacks && (model.plan.unpaired != nil || model.combined && model.parts.contains(where: { !$0.pages.count.isMultiple(of:2) })) {
+            return tr("末张空白背面印小圆点，整叠回纸。","Reload all sheets. Spare backs get a small dot.")
+        }
+        return model.plan.needsBacks ? tr("先印正面，再整叠回纸。","Print fronts, then reload the stack.") : tr("一次提交，无需回纸。","One pass. No reload needed.")
+    }
+
+    private var commandTitle: String {
+        if model.needsCalibration && printerReady { return tr("先校准","Calibrate first") }
+        if model.remaining > 0 { return tr("打印剩余 \(model.remaining) 份","Print \(model.remaining) remaining") }
+        if model.proof && model.copies > 1 { return tr("试印 1 份","Test one copy") }
+        return model.plan.needsBacks ? PrintAction.fronts.title : PrintAction.single.title
+    }
+
+    private func beginPrint() {
+        guard !printBlocked else { return }
+        if model.needsCalibration { model.startCalibration(); return }
+        if !model.usePanel {
+            let alert = NSAlert()
+            alert.messageText = commandTitle + tr("？","?")
+            alert.informativeText = (model.target?.name ?? "") + "\n" + outputSummary + "\n" +
+                tr("本次 \(model.runCopies) 份，共 \(model.plan.sheetCount) 张纸。","This run · ×\(model.runCopies) · \(model.plan.sheetCount) sheets.")
+            alert.addButton(withTitle: commandTitle)
+            alert.addButton(withTitle: tr("取消","Cancel"))
+            guard alert.runModal() == .alertFirstButtonReturn, printerReady else { return }
+        }
+        model.printBatch(front:true)
     }
 
     private var actions: some View {
-        let duplex = model.plan.needsBacks
-        let action: PrintAction = duplex ? .fronts : .single
-        return HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                if let exported = model.exported {
-                    Text(tr("已导出到「\(exported)」","Exported to “\(exported)”")).lineLimit(1).truncationMode(.middle)
-                } else {
-                    Text(tr("系统打印窗口选「所有页」，无需再次选页。","Select All Pages in the print dialog.")).fontWeight(.medium)
-                }
-                Text(duplex ? tr("1 份 · 单面 · 每张 1 页 · 正常顺序 · 两轮保持相同设置","1 copy · Single-sided · 1 page per sheet · Normal order") :
-                        tr("单面打印，无需放回纸张。","Print single-sided in one pass."))
-                    .font(.callout).foregroundStyle(.secondary)
+        HStack(spacing:12) {
+            VStack(alignment:.leading,spacing:4) {
+                Text(model.exported.map { tr("已导出到「\($0)」","Exported to “\($0)”") } ?? outputSummary)
+                    .fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                Text(outputHint).font(.callout).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer()
-            Button(action: model.export) {
-                Label(duplex ? tr("导出分轮 PDF","Export PDFs") : tr("导出 PDF","Export PDF"), systemImage: "square.and.arrow.up")
+            Button(action:model.export) {
+                Label(tr("导出 PDF","Export PDF"),systemImage:"square.and.arrow.up")
             }.buttonStyle(ActionStyle())
-            Button { if !printBlocked { model.printBatch(front: true) } } label: {
-                Label(action.title, systemImage: "printer.fill")
-            }.buttonStyle(ActionStyle(primary: true)).keyboardShortcut("p").disabled(printBlocked)
-                .help(printerReady ? action.title + " (⌘P)" : wifi.statusHint)
+            Button(action:beginPrint) {
+                Label(commandTitle,systemImage:"printer.fill")
+            }.buttonStyle(ActionStyle(primary:true)).keyboardShortcut("p").disabled(printBlocked)
+                .help(printerReady ? commandTitle+" (⌘P)" : wifi.statusHint)
         }.disabled(model.printAction == nil)
     }
 
@@ -605,29 +746,42 @@ private struct MainView: View {
 
     private var completeContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(tr("打印任务已提交","Sent to printer"), systemImage: "checkmark.circle.fill")
+            Label(model.proofPending ? tr("试印任务已提交","Test copy submitted") : tr("打印任务已提交","Sent to printer"), systemImage: "checkmark.circle.fill")
                 .font(.title2.weight(.semibold)).foregroundStyle(accent)
-            Text(!model.plan.needsBacks ? tr("本次为单面打印，无需回纸。","Single-sided printing. No need to reload.") :
+            Text(!model.plan.needsBacks ? tr("请在打印机旁确认出纸情况，无需回纸。","Check the printed sheets. No reload needed.") :
                  tr("等打印机出纸后检查第 1 张的正反面，并按正面页码整理纸张。","Check both sides of the first sheet, then sort by the front page numbers."))
             if let last = model.plan.setAside {
                 Text(tr("将留白背面的第 \(last) 页放回文末。","Return page \(last) to the end with its blank back."))
             }
-            if !model.pending.isEmpty {
+            if model.proofPending {
+                if !printerReady { Text(tr("请重新连接原打印机。","Reconnect the original printer.")).foregroundStyle(.orange) }
+                Text(tr("请取走试印件并检查页序、方向和颜色。确认后继续打印剩余 \(model.copies-1) 份。","Check the test copy for order, orientation and color. Then print the remaining \(model.copies-1)."))
+                    .font(.headline)
+            } else if !model.pending.isEmpty {
                 Text(tr("还有 \(model.pending.count) 份文档。请等本组全部出纸，取走纸张后再继续。","\(model.pending.count) files remain. Collect this stack before continuing."))
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
-                if !model.pending.isEmpty {
+                if model.proofPending {
+                    Button(tr("继续打印剩余 \(model.copies-1) 份","Print remaining \(model.copies-1)")) {
+                        model.continueProof()
+                        if printerReady { model.printBatch(front:true) }
+                    }.buttonStyle(ActionStyle(primary:true)).disabled(!printerReady)
+                } else if !model.pending.isEmpty {
                     Button(tr("准备下一组","Prepare Next Stack"), action: model.nextStack)
                         .buttonStyle(ActionStyle(primary: true))
                 }
                 Button(action: returnHome) {
                     Label(tr("返回首页","Return Home"), systemImage: "house")
-                }.buttonStyle(ActionStyle(primary: model.pending.isEmpty))
+                }.buttonStyle(ActionStyle(primary: model.pending.isEmpty && !model.proofPending))
                     .keyboardShortcut(.cancelAction)
                     .help(tr("返回首页 (Esc)","Return Home (Esc)"))
-                Button(model.combined ? tr("重印本组","Repeat Stack") : tr("再印一份","Print Again"),
-                       action: model.printAgain).buttonStyle(ActionStyle())
+                if model.proofPending {
+                    Button(tr("调整设置","Adjust settings"),action:model.adjustAfterProof).buttonStyle(ActionStyle())
+                } else {
+                    Button(model.combined ? tr("重印本组","Repeat Stack") : tr("再印一份","Print Again"),
+                           action:model.printAgain).buttonStyle(ActionStyle())
+                }
             }
         }
     }
@@ -643,9 +797,9 @@ private struct MainView: View {
             switch model.calibration {
             case .front:
                 Text(tr("先在两张纸上打印 1 和 3","Print 1 and 3 on two sheets")).font(.title2.weight(.semibold))
-                Text(tr("放入两张普通纸，选择以后要用的打印机和进纸盒。校准页为竖向。","Load two plain sheets and select the printer and tray you will use. Print in portrait."))
+                Text(tr("放入两张普通纸，使用当前打印机的默认纸盒。校准页为竖向。","Load two plain sheets and use the default tray and print in portrait."))
                 printSettings
-                Button(tr("打印校准正面…","Print Calibration Fronts…")) { model.printCalibration(front: true) }
+                Button(tr("打印校准正面","Print Calibration Fronts")) { model.printCalibration(front: true) }.disabled(!printerReady)
                     .buttonStyle(ActionStyle(primary: true))
             case .reload:
                 Text(tr("等两张纸出完，再放回进纸盒","Wait for both sheets, then reload the tray")).font(.title2.weight(.semibold))
@@ -654,7 +808,7 @@ private struct MainView: View {
                 Text(tr("翻整叠纸时，别逐张调换位置。","Keep the sheets in the same order."))
                     .foregroundStyle(.secondary)
                 printSettings
-                Button(tr("纸已放好，打印 A、B…","Paper Reloaded, Print A and B…")) { model.printCalibration(front: false) }
+                Button(tr("纸已放好，打印 A、B","Paper Reloaded, Print A and B")) { model.printCalibration(front: false) }.disabled(!printerReady)
                     .buttonStyle(ActionStyle(primary: true))
             case .result:
                 Text(tr("查看编号 1 那张纸","Check the sheet marked 1")).font(.title2.weight(.semibold))
@@ -694,7 +848,8 @@ private struct MainView: View {
     }
 
     private var printSettings: some View {
-        Text(tr("系统打印窗口选「所有页」，无需再次选页。每轮打印 1 份、正常顺序、单面、每张 1 页。两轮使用相同的打印机、进纸盒和纸张方向。","Select All Pages, 1 copy, normal order, single-sided and 1 page per sheet. Use the same printer, tray and orientation for both passes."))
+        Text(model.usePanel && !model.calibrating ? tr("系统打印窗口选所有页、1 份、正常顺序、单面、每张 1 页。两轮使用相同的设置。","Use all pages, 1 copy, normal order, single-sided and 1 page per sheet for both passes.") :
+            (model.target?.name ?? "") + " · A4 · " + (model.calibrating ? tr("校准 · 黑白","Calibration · B&W") : tr("本轮回纸 \(model.plan.backs.count) 张","Reload \(model.plan.backs.count) sheets")))
             .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -712,6 +867,7 @@ private struct SelectionPreview: View {
     let document: PDFDocument
     let pages: [Int]
     let parts: [DocumentPart]
+    let duplex: Bool
     @Binding var index: Int
     @Environment(\.dismiss) private var dismiss
 
@@ -725,7 +881,7 @@ private struct SelectionPreview: View {
                     .disabled(index == pages.count - 1)
                     .keyboardShortcut(.rightArrow, modifiers: [])
                 Spacer()
-                Text(previewTitle(index, pages: pages, parts: parts) + (pages.count > max(1, parts.count) ? " · " + sheetLabel(index, parts: parts) : ""))
+                Text(previewTitle(index, pages: pages, parts: parts) + (duplex ? " · " + sheetLabel(index, parts: parts) : ""))
                     .lineLimit(1).truncationMode(.middle)
                     .monospacedDigit()
                 Spacer()

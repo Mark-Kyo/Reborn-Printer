@@ -1,3 +1,20 @@
+# Reborn Printer 2.2
+
+2026-12-15 · macOS · Build 27
+
+- Mac 和网页新增 1–99 份、逐份或按张重复、先试印一份及剩余份数确认。按纸张配对，奇数页和跨文件边界另起新纸。
+- Mac 本地可直接选打印机、单面、手动双面、自动双面、颜色与翻边方式。保留单面及手动双面的系统打印窗口选项。
+- 增加奇数页、偶数页、单页、指定页到末页和排除页码。按队列保存手动双面校准。退出前检查未完成的任务。
+- 网页上传一次后复用临时文件引用。自动双面不再显示手动走纸占位点提示。试印确认后只提交剩余份数。
+- 应用独立存储设置。首次运行复制兼容偏好，保留旧版。AirPrint 继续使用系统打印选项。Windows 不在本次构建内。
+
+## English
+
+- Choose 1–99 copies, collate by set or repeat each sheet, and check a test copy before submitting the balance.
+- Select a printer, ink mode and one-sided, manual or automatic duplex on Mac. Use quick page filters on Mac and Web Print.
+- Store calibration per queue, protect pending work on exit and reuse a single PDF upload for Web Print.
+- Keep preferences separate from earlier versions. This build covers macOS and its bundled Web Print page.
+
 # Reborn Printer 2.1
 
 2026-12-14 · macOS · Build 26

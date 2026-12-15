@@ -14,6 +14,12 @@ The print command follows the focused Mac window. Verify that a single selected 
 
 The animation starts from a reference view of the printed face. Check all four combinations of printed face and leading edge. The blue line marks the edge originally closest to the output slot. The binding setting rotates the PDF independently. Both the Mac and the browser should keep the final illustration still until the user replays it.
 
+### Copies and test prints
+
+Both printing paths pair pages into sheets before applying the copy order. Collation repeats the set, while uncollated printing repeats each physical sheet. Only the manual back pass reverses the stack. Automatic duplex uses unmarked blank pages between copies when needed. The final print queue receives one copy of the prepared stream.
+
+The browser uses a temporary file reference after inspection. A test print returns a continuation only once the last pass has been submitted. The continuation stores the remaining count and original settings on the Mac. Check that a duplicate request cannot print a second batch.
+
 ## Wireless color
 
 The device popover reads each connected queue on demand, including when sharing is off. The print worker queries the selected Mac queue for its supported color modes, default and color flag using [CUPS](https://openprinting.github.io/cups/doc/cupspm.html). Explicit monochrome restrictions take precedence. The CUPS printer type and recognized color controls in `lpoptions -l` help with older drivers. Unidentified queues default to monochrome. The bridge publishes matching Bonjour, Apple Raster and [IPP attributes](https://www.pwg.org/ipp/ippguide.html) and submits the selected mode to CUPS. Drivers with a recognized pair of choices also receive their native color option.
@@ -29,7 +35,7 @@ A saved queue or a calibration profile alone cannot establish a connection. USB 
 ## Test scope
 
 - Compile with `./build.sh` and verify the bundle with `codesign --verify --deep --strict "../Reborn Printer.app"`.
-- Run `./build.sh --test` for page selection, 1,020 single-document selections, 432 multi-document layouts, PDF generation, reservation handling, HTTP framing and Apple Raster conversion.
+- Run `./build.sh --test` for page selection, 1,020 single-document selections, 432 multi-document layouts, 1,524 multi-copy layouts, PDF generation, reservation handling, HTTP framing and Apple Raster conversion.
 - Smart Duplex Printing tests feed file URL providers through the desktop model, then use a simulated print sink and Word converter. The tests cover cancellation, reload lockout, return home, re-drop, missing files, 123 single-page files and 101 five-page files. The latter test round-trips the PDF for each pass and checks its page text. No system print operation runs.
 - When Node.js 18 or newer is available, the test script also runs `Tests/WebColor.mjs` with an in-memory DOM in English and Chinese.
 - Run `./build.sh --loopback` for isolated monochrome and color mock queues bound to IPv4 localhost and the local-only Bonjour interface. It checks CUPS capability queries, IPP job attributes, job creation followed by document submission and the web API. The system IPP test suite skips unsupported capabilities. A passing run does not establish AirPrint certification.

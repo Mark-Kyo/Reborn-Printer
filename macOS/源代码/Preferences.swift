@@ -22,7 +22,7 @@ struct PreferencesPage: View {
 
     private var version: String {
         let info = Bundle.main.infoDictionary
-        return (info?["CFBundleShortVersionString"] as? String ?? "2.1") + " (" + (info?["CFBundleVersion"] as? String ?? "") + ")"
+        return (info?["CFBundleShortVersionString"] as? String ?? "2.2") + " (" + (info?["CFBundleVersion"] as? String ?? "") + ")"
     }
     private func setting<Content:View>(_ icon:String,_ title:String,@ViewBuilder content:()->Content) -> some View {
         HStack(spacing:10) {

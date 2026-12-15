@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 46" width="210" height="46" role="img" aria-label="Universal">
+  <title>Universal</title>
+  <defs>
+    <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#1475e8"/>
+      <stop offset="1" stop-color="#095ac8"/>
+    </linearGradient>
+  </defs>
+  <rect x=".5" y=".5" width="209" height="45" rx="13" fill="url(#blue)" stroke="#488deb"/>
+  <path d="M30 14v12m-5-5 5 5 5-5m-13 5v3.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V26" fill="none" stroke="white" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="117" y="29" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,PingFang SC,Microsoft YaHei,sans-serif" font-size="16" font-weight="600" text-anchor="middle" fill="white">Universal</text>
+</svg>

@@ -42,6 +42,7 @@ final class Mock: Spooler {
             doc.insert(page,at:i)
         }
         let data = doc.dataRepresentation()!
+        try WebCopies.run(data)
         try ColorTests.run(data)
         try DuplexTests.run(data)
         DeviceTests.run()

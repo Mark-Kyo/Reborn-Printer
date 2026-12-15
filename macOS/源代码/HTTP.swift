@@ -203,7 +203,7 @@ final class HTTPServer {
 func webReply(_ request:HTTPRequest, secret:String, html:Data, jobs:WebJobs) -> HTTPReply {
     if request.method == "GET", request.target == "/" { return HTTPReply(200,"text/html; charset=utf-8",html) }
     guard request.method == "POST", request.headers["authorization"] == "Bearer " + secret else { return .json(["error":"auth"],status:403) }
-    guard request.target.hasPrefix("/api/"), let url = URLComponents(string:request.target) else { return HTTPReply(400) }
+    guard request.target.hasPrefix("/api/"), let url = URLComponents(string:request.target.replacingOccurrences(of:"+",with:"%20")) else { return HTTPReply(400) }
     let route = String(url.path.dropFirst(5))
     if ["inspect","print"].contains(route) && request.contentType != "application/pdf" { return .json(["error":"invalid"],status:415) }
     var args = [String:String]()

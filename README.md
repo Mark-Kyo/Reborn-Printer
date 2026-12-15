@@ -1,59 +1,77 @@
-<p align="center"><img src="docs/Icon.png" width="108" alt=""></p>
+<p align="center">
+  <img src="docs/Icon.png" width="94" alt="">
+</p>
+
 <h1 align="center">Reborn Printer</h1>
-<p align="center">New life for old printers.</p>
-<p align="center"><a href="README.zh-CN.md">简体中文</a> · macOS 13+ · Apple silicon & Intel · <a href="LICENSE">MIT</a> · v2.1</p>
 
-| Smart Duplex Printing | Wireless Printing |
-| --- | --- |
-| ![Smart Duplex Printing in light mode](docs/home.png) | ![Wireless Printing in dark mode](docs/wireless.png) |
+<p align="center">Print on both sides with a single-sided printer. Share it from your Mac with AirPrint or a browser.</p>
 
-Reborn Printer uses an existing Mac print queue. Print both sides on a single-sided printer with guided paper reloading, or share a printer with phones and computers on your local network.
+<p align="center">
+  <a href="README.zh-CN.md"><strong>简体中文</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/Mark-Kyo/Reborn-Printer/releases/tag/v2.2">v2.2</a> &nbsp;·&nbsp; macOS 13+ &nbsp;·&nbsp;
+  <a href="LICENSE">MIT</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Mark-Kyo/Reborn-Printer/releases/download/v2.2/Reborn-Printer-macOS-universal-v2.2.zip"><img src="docs/download-universal.svg" alt="Download for Mac · Universal" width="196"></a>
+  &nbsp;
+  <a href="https://github.com/Mark-Kyo/Reborn-Printer/releases/download/v2.2/Reborn-Printer-macOS-arm64-v2.2.zip"><img src="docs/download-arm64.svg" alt="Download for Mac · Apple silicon" width="196"></a>
+</p>
+
+<p align="center"><sub>Same features in both builds. Universal runs on Intel and Apple silicon. The Apple silicon build is smaller.</sub></p>
+
+<p align="center">
+  <img src="docs/overview.jpg" width="100%" alt="The same test print on Mac and in a phone browser">
+</p>
+
+<p align="center">
+  <a href="docs/copies.png">Mac controls</a> &nbsp;·&nbsp;
+  <a href="docs/mobile.png">Mobile browser</a> &nbsp;·&nbsp;
+  <a href="docs/desktop.png">Desktop browser</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">What's new</a>
+</p>
+
+## Try one copy first
+
+Open the [five-page sample](macOS/源代码/Tests/Acceptance-5-pages.pdf) to try the settings shown above. Exclude pages 2 and 4, choose **3 copies**, and select **Test one first**. Pages 1 and 3 share the first sheet. Page 5 starts a new one.
+
+| Print one copy | Check it, then print the other two |
+| :--- | :--- |
+| [![The blue line marks the edge to track when reloading](docs/reload.png)](docs/reload.png) | [![The test copy counts toward the total](docs/proof.png)](docs/proof.png) |
+| Wait for all the fronts. Follow the blue edge in the guide, put the stack back in the tray, and print the backs. | Check the order, orientation and color. The test copy takes two sheets and the remaining copies take four. That's **six sheets total**. |
+
+Choose **1–99 copies**. Keep **Collate** on for complete sets, or turn it off to group identical sheets. Drop in [several documents at once](docs/stack.png) and each file starts on a fresh sheet.
+
+## Three ways to print
+
+| From | Best for | How it works |
+| :--- | :--- | :--- |
+| **Mac** | Page filters, multiple files and exporting separate front and back PDFs | Drop in PDF or Word files. Press <kbd>⌘</kbd> + <kbd>P</kbd> to print the current pass. |
+| **Web Print** | A PDF on a phone, tablet or computer | Turn on Web Print on the Mac and scan the code on the same network. One PDF per job, up to 32 MiB and 300 pages. |
+| **AirPrint** | The system print menu on iPhone, iPad or Mac | Enable AirPrint on the Mac, then select the shared printer. Choose 1–9 copies. For guided manual duplex, use Web Print. |
 
 ## Get started
 
-1. Confirm that macOS can print to your device. Install its driver first if needed.
-2. Unzip the universal Mac build and move Reborn Printer to Applications. Quit earlier copies before starting the app. Local builds use an ad hoc signature and are not notarized by Apple.
-3. Click the status indicator at the top left to check the local network and see the color and duplex capabilities of each connected printer. Use the gear or ⌘, to choose appearance, language and the initial page.
+1. Check that the printer already works with your Mac. Download the [Universal build](https://github.com/Mark-Kyo/Reborn-Printer/releases/download/v2.2/Reborn-Printer-macOS-universal-v2.2.zip) or the [Apple silicon build](https://github.com/Mark-Kyo/Reborn-Printer/releases/download/v2.2/Reborn-Printer-macOS-arm64-v2.2.zip). Quit the older app, unzip the archive and move **Reborn Printer 2.2.app** into Applications. The builds are ad hoc signed and have not been notarized by Apple.
+2. Select the printer. For manual duplex, calibrate once with two A4 sheets. The app remembers each queue separately. Automatic duplex and color controls appear when the driver supports them.
+3. Direct printing uses A4. To choose a different tray or paper size for manual duplex or one-sided jobs, open the system print dialog from the sliders button. Keep **1 copy, all pages, single-sided** there. The app has already arranged the copies. DOC and DOCX files require Microsoft Word.
 
-The Mac acts as the print host. Android, iOS, Windows and macOS clients can use Web Print in a modern browser without installing this app.
+> [!IMPORTANT]
+> Share only on a trusted local network and keep the Mac awake. Traffic is unencrypted. Anyone with the full Web Print link can print, and AirPrint requires no pairing. Keep the QR code and link private.
 
-## Choose a print path
+<details>
+<summary><strong>Upgrading, temporary files and rollback</strong></summary>
 
-| Path | How it works |
-| --- | --- |
-| Smart Duplex Printing | Drop PDFs or Word documents into the Mac window. Calibrate a single-sided printer with two sheets, then follow the reload instructions. DOC and DOCX conversion requires Microsoft Word for Mac. |
-| AirPrint | Select the shared destination in the Apple print dialog. Automatic duplex and color are offered when the queue supports them. Single-sided devices only advertise single-sided printing. |
-| Web Print | Scan the QR code on a phone or open the full pairing link on a computer. Select one PDF up to 32 MiB and 300 pages. Drag and drop also works on desktop. |
+On first launch, 2.2 can import the last calibration and common preferences from 2.1. Each version keeps separate settings after that. Quit one version before opening the other. Re-enable sharing and login startup in the new app if needed.
 
-On automatic duplex printers, Web Print sends one job without manual calibration. Choose a supported binding edge. On a single-sided device, calibrate on the Mac to enable manual duplex in Web Print. Wait for the fronts, reload the paper and confirm the back pass in the original browser tab. Both wireless paths use A4 and the selected queue's color capabilities.
+Web Print uploads the PDF to the Mac to count pages and reuses it for the test copy and the remaining copies. The Mac holds up to two uploads or continuations in memory for up to 30 minutes. Pending backs stay separate while you reload. Turning off sharing clears the session.
 
-[Mobile preview](docs/mobile.png) · [Desktop preview](docs/desktop.png) · [Devices](docs/devices.png) · [Reload guide](docs/reload.png) · [Settings](docs/preferences.png) · [Offline state](docs/offline.png)
+</details>
 
-## Printing and reloading
+<details>
+<summary><strong>Build from source and run tests</strong></summary>
 
-Select a single page to hide binding options on the Mac and in Web Print. On the Mac, press ⌘P to open the print dialog. For two passes, press ⌘P again after reloading and confirm that the paper is ready.
-
-Wait for all the fronts to come out. Before lifting the stack, note the end nearest the output slot. The blue line represents this end. Follow the diagram for the printed face and leading edge, keeping the stack in order. Replay the guide if needed. Reduce Motion shows the final position immediately.
-
-In Smart Duplex Printing, press Esc to return home. The app asks before discarding a pending back pass or clearing queued files.
-
-## Print several files together
-
-Drop several documents on Smart Duplex Printing or press ⌘O to select files. Review **File order**. Each document starts on a new sheet. A tiny dot keeps the stack aligned on unused backs. A stack of one-page documents needs only the front pass.
-
-Stacks normally hold up to 50 sheets. Longer files stay intact. Different first-page orientations start separate stacks. Keep originals accessible until the last stack. Open a single document for a custom range.
-
-Collect each stack before choosing **Prepare Next Stack**. Choose **Return Home** for a new job or **Print Again** to reuse the selection.
-
-## Sharing and privacy
-
-Enable only the services you need on a trusted local network. Keep the host awake. Closing the window keeps sharing active. Quitting the app stops it. If the selected device disappears, reconnect it or explicitly select a different queue. Rescan after a switch.
-
-HTTP and IPP are unencrypted. AirPrint accepts jobs without pairing. Anyone with the Web Print link on the network can use it. Keep the QR code and full link private. Turn Web Print off and on to rotate the key. Do not expose the ports to the internet.
-
-## Build from source
-
-With Xcode Command Line Tools installed, run these commands from the repository root.
+Install Xcode Command Line Tools and run these commands from the repository root.
 
 ```sh
 cd macOS/源代码
@@ -61,10 +79,12 @@ cd macOS/源代码
 ./build.sh --universal
 ```
 
-The app is built at `macOS/Reborn Printer.app`. Run `./build.sh` for a host-only build. No third-party package manager is required.
+The app is written to `macOS/Reborn Printer.app`. Node.js 18+ enables the browser interaction tests. Use `./build.sh --layout` for WebKit layout checks and `./build.sh --loopback` for local mock printers.
 
-## License and credits
+[Developer guide](docs/Development.md) · [Test report in Chinese](docs/验证记录.md) · [Contributing](CONTRIBUTING.md)
 
-[MIT](LICENSE) © 2026 [Mark-Kyo](https://github.com/Mark-Kyo). You may use, modify and distribute the project, including commercially, with the required copyright and license notice. The app uses macOS CUPS and Bonjour / DNS-SD. See [third-party notices](THIRD_PARTY_NOTICES.md) or **Settings → About → MIT & Credits**.
+</details>
 
-[Batch preview](docs/stack.png) · [Release notes](CHANGELOG.md) · [Development](docs/Development.md) · [Contributing](CONTRIBUTING.md)
+---
+
+[Release notes](CHANGELOG.md) · [Source archive](https://github.com/Mark-Kyo/Reborn-Printer/releases/download/v2.2/Reborn-Printer-Source-v2.2.zip) · [SHA-256 checksums](https://github.com/Mark-Kyo/Reborn-Printer/releases/download/v2.2/SHA256SUMS.txt) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [MIT license](LICENSE)
