@@ -37,8 +37,8 @@ Open the [five-page sample](macOS/源代码/Tests/Acceptance-5-pages.pdf) to try
 
 | Print one copy | Check it, then print the other two |
 | :--- | :--- |
-| [![The blue line marks the edge to track when reloading](docs/reload.png)](docs/reload.png) | [![The test copy counts toward the total](docs/proof.png)](docs/proof.png) |
-| Wait for all the fronts. Follow the blue edge in the guide, put the stack back in the tray, and print the backs. | Check the order, orientation and color. The test copy takes two sheets and the remaining copies take four. That's **six sheets total**. |
+| [![Three copies selected, with the Test one copy button ready](docs/copies.png)](docs/copies.png) | [![Test copy submitted, with the Print remaining 2 button ready](docs/proof.png)](docs/proof.png) |
+| Click **Test one copy**. Wait for the fronts, reload the stack, and print the backs. [See the reload guide](docs/reload.png). | Check the order, orientation and color. Click **Print remaining 2** when ready. The test copy takes two sheets and the remaining copies take four, for **six sheets total**. |
 
 Choose **1–99 copies**. Keep **Collate** on for complete sets, or turn it off to group identical sheets. Drop in [several documents at once](docs/stack.png) and each file starts on a fresh sheet.
 

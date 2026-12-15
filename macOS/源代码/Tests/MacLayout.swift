@@ -7,6 +7,8 @@ import PDFKit
     static func main() async throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
+        let appearance = NSAppearance(named: .aqua)
+        NSApp.appearance = appearance
         let out = URL(fileURLWithPath:CommandLine.arguments[1])
         let settings = UserDefaults(suiteName: UUID().uuidString)!
         let model = PrintModel(defaults:settings,submit:{ _,_,_,_ in NSPrintInfo(dictionary:[:]) })
@@ -19,12 +21,15 @@ import PDFKit
         let view = NSHostingView(rootView:MainView(model:model,wifi:wifi,settingsOpen:.constant(false)).environment(\.colorScheme,.light))
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:774,height:616),styleMask:.borderless,backing:.buffered,defer:false)
         window.isReleasedWhenClosed = false
+        window.appearance = appearance
+        view.appearance = appearance
         window.contentView = view
         window.display()
         func save(_ name:String) async throws {
             try await Task.sleep(nanoseconds:260_000_000)
             view.layoutSubtreeIfNeeded()
             guard let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { fatalError() }
+            window.displayIfNeeded()
             view.cacheDisplay(in:view.bounds,to:rep)
             try rep.representation(using:.png,properties:[:])!.write(to:out.appendingPathComponent(name+".png"))
             print(name,view.bounds)
